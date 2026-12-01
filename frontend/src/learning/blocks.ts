@@ -139,7 +139,7 @@ function addSegunCase(block: Blockly.Block, delta: number) {
 const COUNT_MIN = 0
 const COUNT_MAX = 4
 const WRITE_MIN = 1
-const WRITE_MAX = 8
+const WRITE_MAX = 12
 const DIM_MIN = 1
 const DIM_MAX = 4
 

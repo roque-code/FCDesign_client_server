@@ -213,6 +213,34 @@ FinAlgoritmo
     assert dump(again.program) == dump(adapted.program)
 
 
+def test_escribir_con_diez_valores_entra_en_el_lienzo() -> None:
+    imported = workspace_from_source(
+        """
+Algoritmo MetasVentas
+    Definir i, meta, venta, diferencia Como Entero;
+    Definir resultado Como Cadena;
+    Escribir "VENDEDOR ", i + 1, " META ", meta, " VENTA ", venta, " DIFERENCIA ", diferencia, " RESULTADO ", resultado;
+FinAlgoritmo
+"""
+    )
+    assert imported.workspace is not None, [item.message for item in imported.diagnostics]
+    assert imported.diagnostics == ()
+    adapted = adapt_workspace(imported.workspace)
+    assert adapted.program is not None
+    assert [item.severity for item in adapted.diagnostics] == []
+
+
+def test_escribir_con_demasiados_valores_pide_separarlos() -> None:
+    from language_core.block_adapter import MAX_WRITE_VALUES
+
+    values = ", ".join(str(index) for index in range(MAX_WRITE_VALUES + 1))
+    imported = workspace_from_source(
+        f"Algoritmo Laboratorio\nEscribir {values};\nFinAlgoritmo\n"
+    )
+    assert imported.workspace is None
+    assert f"hasta {MAX_WRITE_VALUES} valores" in imported.diagnostics[0].message
+
+
 def test_power_does_not_build_a_canvas() -> None:
     power = workspace_from_source(
         "Algoritmo Laboratorio\nDefinir n Como Entero;\nn <- 2 ^ 3;\nFinAlgoritmo\n"

@@ -227,7 +227,7 @@ class _Canvas:
         if isinstance(statement, WriteStmt):
             if len(statement.values) > MAX_WRITE_VALUES:
                 self._stop(
-                    "Escribir: el lienzo admite hasta 8 valores.",
+                    f"Escribir: el lienzo admite hasta {MAX_WRITE_VALUES} valores.",
                     statement.span,
                     "Separa el resto en otro Escribir.",
                 )
