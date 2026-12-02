@@ -609,6 +609,28 @@
   width: 100%;
 }
 
+.weight-grid .weight-off {
+  opacity: 0.55;
+}
+
+.stage-ask-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.4rem 0.75rem;
+  margin: 0 0 0.7rem;
+}
+
+.stage-ask {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.stage-ask input {
+  width: auto;
+}
+
 .activity-chip {
   padding: 0.12rem 0.45rem;
   border-radius: 999px;

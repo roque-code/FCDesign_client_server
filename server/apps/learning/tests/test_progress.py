@@ -1274,3 +1274,102 @@ def test_la_ruta_marca_el_reto_que_tiene_un_intento_abierto(client) -> None:
     attempt.status = ChallengeAttempt.ABANDONED
     attempt.save(update_fields=["status"])
     assert _rows(client)["Qué entra y qué sale"]["in_progress"] is False
+
+
+def test_sin_explicar_se_entrega_sin_reflexion(client):
+    teacher = APIClient()
+    register(
+        teacher,
+        email="sin-explicar-profe@ejemplo.test",
+        display_name="Profe Sin Explicar",
+        role="teacher",
+    )
+    student = register(client, email="sin-explicar-alumno@ejemplo.test", display_name="Alumno Sin Explicar")
+    student_id = student.json()["id"]
+    built = teacher.post(
+        "/api/v1/learning/authored/challenges/",
+        {
+            "title": "Sin explicar",
+            "prompt": "Separa cada frase.",
+            "activity_type": "classify",
+            "concept": "io",
+            "categories": ["entrada", "salida"],
+            "items": [
+                {"text": "Leer el nombre", "category": "entrada"},
+                {"text": "Mostrar el nombre", "category": "salida"},
+            ],
+            "stages": {
+                "comprender": True,
+                "razonar": True,
+                "construir": False,
+                "lenguaje": False,
+                "explicar": False,
+            },
+            "weights": {
+                "comprension": 30,
+                "diseno": 40,
+                "correccion": 20,
+                "lenguaje": 0,
+                "explicacion": 0,
+                "autonomia": 10,
+            },
+        },
+        format="json",
+    )
+    assert built.status_code == 201, built.content
+    challenge_id = built.json()["id"]
+    path = teacher.post(
+        "/api/v1/learning/authored/",
+        {"name": "Sin explicar", "description": ""},
+        format="json",
+    )
+    assert path.status_code == 201, path.content
+    path_id = path.json()["id"]
+    assert (
+        teacher.put(
+            f"/api/v1/learning/authored/{path_id}/challenges/",
+            {"challenge_ids": [challenge_id]},
+            format="json",
+        ).status_code
+        == 200
+    )
+    group = teacher.post("/api/v1/communities/", {"name": "Grupo sin explicar"}, format="json")
+    assert group.status_code == 201, group.content
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{group.json()['id']}/members/",
+            {"user_id": student_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    assert (
+        teacher.put(
+            f"/api/v1/learning/authored/{path_id}/assignments/",
+            {"community_ids": [group.json()["id"]], "student_ids": [student_id]},
+            format="json",
+        ).status_code
+        == 200
+    )
+    started = client.post(
+        f"/api/v1/learning/challenges/{challenge_id}/attempts/",
+        {"path_id": path_id},
+        format="json",
+    )
+    assert started.status_code == 200, started.content
+    attempt_id = started.json()["attempt"]["id"]
+    _stage(client, attempt_id, "comprender", {"ack": True})
+    choices = {
+        item["id"]: ("entrada" if "Leer" in item["text"] else "salida")
+        for item in started.json()["challenge"]["task"]["items"]
+    }
+    graded = _stage(client, attempt_id, "razonar", {"choices": choices})
+    assert graded["attempt"]["next_stage"] == "explicar"
+    closed = client.post(
+        f"/api/v1/learning/attempts/{attempt_id}/close/",
+        {"reflection": ""},
+        format="json",
+    )
+    assert closed.status_code == 200, closed.content
+    assert closed.json()["attempt"]["status"] == "completed"
+    assert closed.json()["attempt"]["score"] == 100

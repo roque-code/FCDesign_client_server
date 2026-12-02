@@ -1,4 +1,4 @@
-import type { LabBinding } from "../api"
+import type { LabBinding, LabStages } from "../api"
 
 export type StageName = "comprender" | "razonar" | "construir" | "comprobar" | "lenguaje" | "explicar"
 
@@ -10,10 +10,22 @@ export function blockOnLine(bindings: LabBinding[], line: number | null): string
   return hits[0].block_id
 }
 
-export function stagesFor(activity: string): StageName[] {
-  if (activity === "classify" || activity === "order") return ["comprender", "razonar", "explicar"]
-  if (activity === "predict") return ["comprender", "razonar", "comprobar", "explicar"]
-  return ["comprender", "razonar", "construir", "comprobar", "lenguaje", "explicar"]
+export function stagesFor(activity: string, required?: LabStages | null): StageName[] {
+  const all: StageName[] =
+    activity === "classify" || activity === "order"
+      ? ["comprender", "razonar", "explicar"]
+      : activity === "predict"
+        ? ["comprender", "razonar", "comprobar", "explicar"]
+        : ["comprender", "razonar", "construir", "comprobar", "lenguaje", "explicar"]
+  if (!required) return all
+  return all.filter((stage) => {
+    if (stage === "construir" || stage === "comprobar") return required.construir
+    if (stage === "lenguaje") return required.lenguaje
+    if (stage === "comprender") return required.comprender
+    if (stage === "razonar") return required.razonar
+    if (stage === "explicar") return required.explicar
+    return true
+  })
 }
 
 export function formatClock(seconds: number): string {

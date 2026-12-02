@@ -495,6 +495,14 @@ export type LabWeights = {
   autonomia: number
 }
 
+export type LabStages = {
+  comprender: boolean
+  razonar: boolean
+  construir: boolean
+  lenguaje: boolean
+  explicar: boolean
+}
+
 export type LabCatalogChallenge = {
   id: string
   title: string
@@ -506,6 +514,7 @@ export type LabCatalogChallenge = {
   owned?: boolean
   weights?: LabWeights
   challenge_weights?: LabWeights
+  stages?: LabStages
 }
 
 export type LabBankCase = {
@@ -582,6 +591,7 @@ export type LabChallengeDraft = {
   hints: string[]
   allowed_blocks: string[]
   weights?: LabWeights
+  stages?: LabStages
 }
 
 export type LabChallengeInput = {
@@ -604,6 +614,7 @@ export type LabChallengeInput = {
   hints: string[]
   allowed_blocks: string[]
   weights?: LabWeights
+  stages?: LabStages
 }
 
 export type LabAuthoredChallenge = LabCatalogChallenge & {
@@ -658,6 +669,7 @@ export type LabChallenge = {
     source?: string
     tools?: string[]
     cases?: { name: string; inputs: string[]; expected_output: string }[]
+    stages?: LabStages
   }
 }
 

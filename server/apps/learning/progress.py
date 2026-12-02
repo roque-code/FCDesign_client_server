@@ -39,7 +39,14 @@ from apps.learning.models import (
     Reflection,
     WorkspaceSnapshot,
 )
-from apps.learning.rubric import DEFAULT_WEIGHTS, LANGUAGE_WEIGHTS, resolved_weights
+from apps.learning.rubric import (
+    DEFAULT_WEIGHTS,
+    LANGUAGE_WEIGHTS,
+    masked_weights,
+    resolved_stages,
+    resolved_weights,
+    stage_required,
+)
 from apps.learning.services import load_workspace
 from config.errors import DomainError
 from language_core.ast_nodes import dump
@@ -380,7 +387,7 @@ def run_prediction(user, attempt_id) -> dict[str, object]:
     attempt = _open_attempt(user, attempt_id)
     if attempt.challenge.activity_type != Challenge.PREDICT:
         raise DomainError("Este reto no se ejecuta así.")
-    if not _razonar_correct(attempt):
+    if stage_required(attempt.challenge, "razonar") and not _razonar_correct(attempt):
         raise DomainError("Anticipa el valor antes de ejecutar.", code="conflict", status_code=409)
     restrictions = _restrictions(attempt.challenge)
     starter = restrictions.get("starter")
@@ -431,25 +438,33 @@ def close_attempt(user, attempt_id, reflection: object) -> dict[str, object]:
     attempt = _open_attempt(user, attempt_id)
     if _next(attempt) != "explicar":
         raise DomainError("Todavía no está resuelto.", code="conflict", status_code=409)
-    if attempt.challenge.activity_type == Challenge.BUILD and not _build_matches_every_case(
-        attempt
+    if (
+        attempt.challenge.activity_type == Challenge.BUILD
+        and stage_required(attempt.challenge, "construir")
+        and not _build_matches_every_case(attempt)
     ):
         raise DomainError(
             "Todavía no coinciden todos los casos.",
             code="conflict",
             status_code=409,
         )
-    if attempt.challenge.activity_type == Challenge.BUILD and not _language_matches(attempt):
+    if (
+        attempt.challenge.activity_type == Challenge.BUILD
+        and stage_required(attempt.challenge, "lenguaje")
+        and not _language_matches(attempt)
+    ):
         raise DomainError(
             "El código del lenguaje no pasó todos los casos.",
             code="conflict",
             status_code=409,
         )
-    if not isinstance(reflection, str) or len(reflection.strip()) < 12:
+    wants_explain = stage_required(attempt.challenge, "explicar")
+    if wants_explain and (not isinstance(reflection, str) or len(reflection.strip()) < 12):
         raise DomainError("Explica el resultado con un poco más de detalle.")
-    parts = _score_parts(attempt, reflection.strip())
+    text = reflection.strip() if isinstance(reflection, str) else ""
+    parts = _score_parts(attempt, text)
     score = sum(parts.values())
-    Reflection.objects.create(attempt=attempt, body=reflection.strip())
+    Reflection.objects.create(attempt=attempt, body=text)
     attempt.status = ChallengeAttempt.COMPLETED
     attempt.score = score
     attempt.summary = _summary(parts, score)
@@ -773,6 +788,7 @@ def _public_challenge(challenge: Challenge) -> dict[str, object]:
         if isinstance(starter, dict):
             source = adapt_workspace(starter).source
         task = {"question": restrictions.get("question") or "", "source": source}
+    task["stages"] = resolved_stages(challenge)
     return {
         "id": str(challenge.id),
         "title": challenge.title,
@@ -1050,21 +1066,23 @@ def _remember(attempt: ChallengeAttempt, stage: str, answer: object) -> None:
 
 
 def _next(attempt: ChallengeAttempt) -> str:
-    activity = attempt.challenge.activity_type
-    if not _has(attempt, "comprender"):
+    challenge = attempt.challenge
+    activity = challenge.activity_type
+    if stage_required(challenge, "comprender") and not _has(attempt, "comprender"):
         return "comprender"
-    if not _razonar_correct(attempt):
+    if stage_required(challenge, "razonar") and not _razonar_correct(attempt):
         return "razonar"
     if activity == Challenge.BUILD:
-        check = _latest(attempt, "comprobar")
-        if check is None:
-            return "construir"
-        answer = check.get("answer")
-        if not isinstance(answer, dict) or answer.get("passed") is not True:
-            return "comprobar"
-        if not _language_matches(attempt):
+        if stage_required(challenge, "construir"):
+            check = _latest(attempt, "comprobar")
+            if check is None:
+                return "construir"
+            answer = check.get("answer")
+            if not isinstance(answer, dict) or answer.get("passed") is not True:
+                return "comprobar"
+        if stage_required(challenge, "lenguaje") and not _language_matches(attempt):
             return "lenguaje"
-    elif activity == Challenge.PREDICT:
+    elif activity == Challenge.PREDICT and stage_required(challenge, "construir"):
         check = _latest(attempt, "comprobar")
         if check is None:
             return "comprobar"
@@ -1411,7 +1429,7 @@ def _weights(attempt: ChallengeAttempt) -> dict[str, int]:
         )
         open_copies = [item for item in copies if _span(item, timezone.now()) == "open"]
         entry = open_copies[-1] if open_copies else (copies[-1] if copies else None)
-    return resolved_weights(attempt.challenge, entry)
+    return masked_weights(resolved_weights(attempt.challenge, entry), attempt.challenge)
 
 
 def _language_weighted(attempt: ChallengeAttempt) -> bool:
@@ -1473,10 +1491,11 @@ def _score_parts(attempt: ChallengeAttempt, reflection: str) -> dict[str, int]:
         autonomy = 0
     else:
         autonomy = {0: base, 1: (base * 6) // 10, 2: (base * 3) // 10}.get(len(levels), 0)
-    understood = _has(attempt, "comprender")
+    understood = _has(attempt, "comprender") or not stage_required(attempt.challenge, "comprender")
+    designed = _razonar_correct(attempt) or not stage_required(attempt.challenge, "razonar")
     parts = {
         "comprension": weights["comprension"] if understood else 0,
-        "diseno": weights["diseno"] if _razonar_correct(attempt) else 0,
+        "diseno": weights["diseno"] if designed else 0,
         "correccion": _correction_points(attempt, weights["correccion"]),
         "explicacion": weights["explicacion"] if len(reflection) >= 12 else 0,
         "autonomia": autonomy if understood else 0,

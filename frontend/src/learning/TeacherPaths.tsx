@@ -15,7 +15,7 @@ import {
 import { translatedMessage, useT, type MessageKey } from "../i18n"
 import { ChallengeForm } from "./ChallengeForm"
 import { WeightFields } from "./WeightFields"
-import { parseWeights, weightTotal, type LabWeights } from "./weights"
+import { maskWeights, parseStages, parseWeights, weightTotal, type LabStages, type LabWeights } from "./weights"
 
 const ACTIVITY: Record<string, MessageKey> = {
   classify: "classify",
@@ -72,18 +72,24 @@ function ChallengeSchedule({
   const [opens, setOpens] = useState(toLocalInput(item.opens_at))
   const [closes, setCloses] = useState(toLocalInput(item.closes_at))
   const [weights, setWeights] = useState<LabWeights>(() => parseWeights(item.weights, item.activity_type))
+  const [stages, setStages] = useState<LabStages>(() => parseStages(item.stages, item.activity_type))
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     setOpens(toLocalInput(item.opens_at))
     setCloses(toLocalInput(item.closes_at))
     setWeights(parseWeights(item.weights, item.activity_type))
-  }, [item.opens_at, item.closes_at, item.weights, item.activity_type])
+    setStages(parseStages(item.stages, item.activity_type))
+  }, [item.opens_at, item.closes_at, item.weights, item.stages, item.activity_type])
 
   async function save(event: FormEvent) {
     event.preventDefault()
     onError("")
-    const rubric = item.activity_type === "build" ? weights : { ...weights, lenguaje: 0 }
+    const rubric = maskWeights(
+      item.activity_type,
+      stages,
+      item.activity_type === "build" ? weights : { ...weights, lenguaje: 0 },
+    )
     if (weightTotal(rubric) !== 100) {
       onError(t("weightMust100"))
       return
@@ -139,7 +145,14 @@ function ChallengeSchedule({
           </button>
         </div>
       </div>
-      <WeightFields activity={item.activity_type} weights={weights} onChange={setWeights} note={t("pathWeightsNote")} />
+      <WeightFields
+        activity={item.activity_type}
+        weights={weights}
+        onChange={setWeights}
+        stages={stages}
+        stagesLocked
+        note={t("pathWeightsNote")}
+      />
     </form>
   )
 }

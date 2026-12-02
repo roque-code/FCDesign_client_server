@@ -7,7 +7,16 @@ import { PromptText } from "./PromptText"
 import { htmlToMarkdown } from "./promptMarkdown"
 import { TOOL_GROUPS } from "./toolbox"
 import { WeightFields } from "./WeightFields"
-import { defaultWeights, parseWeights, weightTotal, type LabWeights } from "./weights"
+import {
+  defaultStages,
+  defaultWeights,
+  maskWeights,
+  parseStages,
+  parseWeights,
+  weightTotal,
+  type LabStages,
+  type LabWeights,
+} from "./weights"
 
 const ACTIVITIES: { id: string; label: MessageKey }[] = [
   { id: "classify", label: "classify" },
@@ -76,6 +85,7 @@ export function ChallengeForm({
   const [blocks, setBlocks] = useState<string[]>([])
   const [hints, setHints] = useState<string[]>([""])
   const [weights, setWeights] = useState<LabWeights>(() => defaultWeights("classify"))
+  const [stages, setStages] = useState<LabStages>(() => defaultStages("classify"))
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(challengeId !== null)
   const [saving, setSaving] = useState(false)
@@ -124,6 +134,7 @@ export function ChallengeForm({
         setBlocks(draft.allowed_blocks)
         setHints(draft.hints.length > 0 ? draft.hints : [""])
         setWeights(parseWeights(draft.weights, draft.activity_type))
+        setStages(parseStages(draft.stages, draft.activity_type))
         setLoading(false)
       },
       (caught: unknown) => {
@@ -157,7 +168,7 @@ export function ChallengeForm({
       setError(t("needBlock"))
       return
     }
-    const rubric = activity === "build" ? weights : { ...weights, lenguaje: 0 }
+    const rubric = maskWeights(activity, stages, activity === "build" ? weights : { ...weights, lenguaje: 0 })
     if (weightTotal(rubric) !== 100) {
       setError(t("weightMust100"))
       return
@@ -190,6 +201,7 @@ export function ChallengeForm({
       hints: hints.map((item) => item.trim()).filter((item) => item.length > 0),
       allowed_blocks: activity === "build" && limitBlocks ? blocks : [],
       weights: rubric,
+      stages,
     }
     setSaving(true)
     try {
@@ -352,6 +364,7 @@ export function ChallengeForm({
               const next = event.target.value
               setActivity(next)
               setWeights(defaultWeights(next))
+              setStages(defaultStages(next))
             }}
           >
             {ACTIVITIES.map((item) => (
@@ -396,7 +409,16 @@ export function ChallengeForm({
           />
         </label>
       </div>
-      <WeightFields activity={activity} weights={weights} onChange={setWeights} />
+      <WeightFields
+        activity={activity}
+        weights={weights}
+        onChange={setWeights}
+        stages={stages}
+        onStagesChange={(nextStages, nextWeights) => {
+          setStages(nextStages)
+          setWeights(nextWeights)
+        }}
+      />
       {activity === "classify" ? (
         <>
           <label>

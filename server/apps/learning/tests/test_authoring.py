@@ -1113,3 +1113,127 @@ def test_el_mismo_reto_en_dos_rutas_se_califica_por_separado():
         ).count()
         == 2
     )
+
+
+def test_el_docente_elige_que_etapas_se_piden():
+    teacher = _teacher("etapas-profe@ejemplo.test", "Profe Etapas")
+    student, student_id = _student("etapas-alumno@ejemplo.test", "Alumno Etapas")
+    stages = {
+        "comprender": False,
+        "razonar": True,
+        "construir": False,
+        "lenguaje": False,
+        "explicar": True,
+    }
+    weights = {
+        "comprension": 0,
+        "diseno": 40,
+        "correccion": 0,
+        "lenguaje": 0,
+        "explicacion": 50,
+        "autonomia": 10,
+    }
+    created = teacher.post(
+        "/api/v1/learning/authored/challenges/",
+        {
+            "title": "Solo razona y explica",
+            "prompt": "Separa cada frase.",
+            "activity_type": "classify",
+            "concept": "io",
+            "difficulty": 1,
+            "points": 10,
+            "categories": ["entrada", "salida"],
+            "items": [
+                {"text": "Leer el nombre", "category": "entrada"},
+                {"text": "Mostrar el nombre", "category": "salida"},
+            ],
+            "weights": weights,
+            "stages": stages,
+        },
+        format="json",
+    )
+    assert created.status_code == 201, created.content
+    body = created.json()
+    assert body["stages"] == stages
+    assert body["weights"] == weights
+    challenge_id = body["id"]
+
+    bad = teacher.patch(
+        f"/api/v1/learning/authored/challenges/{challenge_id}/",
+        {
+            "title": "Solo razona y explica",
+            "prompt": "Separa cada frase.",
+            "activity_type": "classify",
+            "concept": "io",
+            "categories": ["entrada", "salida"],
+            "items": [
+                {"text": "Leer el nombre", "category": "entrada"},
+                {"text": "Mostrar el nombre", "category": "salida"},
+            ],
+            "weights": {**weights, "comprension": 10, "explicacion": 40},
+            "stages": stages,
+        },
+        format="json",
+    )
+    assert bad.status_code == 400
+
+    path = teacher.post(
+        "/api/v1/learning/authored/",
+        {"name": "Ruta etapas", "description": ""},
+        format="json",
+    )
+    assert path.status_code == 201, path.content
+    path_id = path.json()["id"]
+    placed = teacher.put(
+        f"/api/v1/learning/authored/{path_id}/challenges/",
+        {"challenge_ids": [challenge_id]},
+        format="json",
+    )
+    assert placed.status_code == 200, placed.content
+    assert placed.json()["challenges"][0]["stages"] == stages
+
+    group = teacher.post("/api/v1/communities/", {"name": "Grupo etapas"}, format="json")
+    assert group.status_code == 201, group.content
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{group.json()['id']}/members/",
+            {"user_id": student_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    assigned = teacher.put(
+        f"/api/v1/learning/authored/{path_id}/assignments/",
+        {"community_ids": [group.json()["id"]], "student_ids": [student_id]},
+        format="json",
+    )
+    assert assigned.status_code == 200, assigned.content
+
+    started = student.post(
+        f"/api/v1/learning/challenges/{challenge_id}/attempts/",
+        {"path_id": path_id},
+        format="json",
+    )
+    assert started.status_code == 200, started.content
+    assert started.json()["challenge"]["task"]["stages"] == stages
+    assert started.json()["attempt"]["next_stage"] == "razonar"
+    attempt_id = started.json()["attempt"]["id"]
+    choices = {
+        item["id"]: ("entrada" if "Leer" in item["text"] else "salida")
+        for item in started.json()["challenge"]["task"]["items"]
+    }
+    graded = student.post(
+        f"/api/v1/learning/attempts/{attempt_id}/stage/",
+        {"stage": "razonar", "answer": {"choices": choices}},
+        format="json",
+    )
+    assert graded.status_code == 200, graded.content
+    assert graded.json()["attempt"]["next_stage"] == "explicar"
+    assert graded.json()["attempt"]["score"] == 50
+    closed = student.post(
+        f"/api/v1/learning/attempts/{attempt_id}/close/",
+        {"reflection": "Clasifiqué entrada y salida con cuidado."},
+        format="json",
+    )
+    assert closed.status_code == 200, closed.content
+    assert closed.json()["attempt"]["score"] == 100

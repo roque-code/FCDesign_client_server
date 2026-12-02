@@ -495,8 +495,9 @@ export function ChallengePlay({
 
   const { challenge, attempt } = session
   const activity = challenge.activity_type
-  const stages = stagesFor(activity)
+  const stages = stagesFor(activity, challenge.task.stages)
   const current = attempt.next_stage
+  const explainRequired = challenge.task.stages?.explicar !== false
   const finished = attemptFinished
   const timedOut = attemptTimedOut
   const items = challenge.task.items ?? []
@@ -893,7 +894,13 @@ export function ChallengePlay({
         {stages.map((stage) => {
           const index = stages.indexOf(stage)
           const currentIndex = stages.indexOf(current as StageName)
-          const state = finished || index < currentIndex ? "done" : index === currentIndex ? "current" : "ahead"
+          const atFinish = current === "explicar" && currentIndex < 0
+          const state =
+            finished || atFinish || index < currentIndex
+              ? "done"
+              : index === currentIndex
+                ? "current"
+                : "ahead"
           return (
             <li key={stage} className={`challenge-stage challenge-stage-${state}`}>
               <span>{t(STAGE[stage])}</span>
@@ -1569,7 +1576,7 @@ export function ChallengePlay({
                   void run(() => api.closeAttempt(attempt.id, reflection))
                 }}
               >
-                <h2>{t("explain")}</h2>
+                <h2>{explainRequired ? t("explain") : t("finish")}</h2>
                 {output && !(cases && cases.length > 0) ? <pre className="lab-output">{output}</pre> : null}
                 {cases && cases.length > 0 ? (
                   <>
@@ -1591,11 +1598,17 @@ export function ChallengePlay({
                     </ul>
                   </>
                 ) : null}
-                <label>
-                  {t("whatHappened")}
-                  <textarea value={reflection} onChange={(event) => setReflection(event.target.value)} rows={4} />
-                </label>
-                <button type="submit" className="primary" disabled={busy || reflection.trim().length < 12}>
+                {explainRequired ? (
+                  <label>
+                    {t("whatHappened")}
+                    <textarea value={reflection} onChange={(event) => setReflection(event.target.value)} rows={4} />
+                  </label>
+                ) : null}
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={busy || (explainRequired && reflection.trim().length < 12)}
+                >
                   {t("finish")}
                 </button>
               </form>

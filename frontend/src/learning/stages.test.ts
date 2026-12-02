@@ -35,6 +35,27 @@ describe("etapas del reto", () => {
       "explicar",
     ])
   })
+
+  it("omite las etapas que el docente no pide", () => {
+    expect(
+      stagesFor("build", {
+        comprender: true,
+        razonar: false,
+        construir: true,
+        lenguaje: false,
+        explicar: true,
+      }),
+    ).toEqual(["comprender", "construir", "comprobar", "explicar"])
+    expect(
+      stagesFor("classify", {
+        comprender: false,
+        razonar: true,
+        construir: false,
+        lenguaje: false,
+        explicar: false,
+      }),
+    ).toEqual(["razonar"])
+  })
 })
 
 describe("bloque de la línea", () => {

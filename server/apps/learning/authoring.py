@@ -29,7 +29,7 @@ from apps.learning.models import (
     PathAssignment,
     PathEntry,
 )
-from apps.learning.rubric import parse_weights, resolved_weights
+from apps.learning.rubric import parse_stages, parse_weights, resolved_stages, resolved_weights
 from config.errors import DomainError
 from language_core.block_adapter import adapt_workspace
 from language_core.block_import import workspace_from_source
@@ -86,6 +86,7 @@ def _challenge_row(
         row["position"] = position
     row["weights"] = resolved_weights(challenge, entry)
     row["challenge_weights"] = resolved_weights(challenge)
+    row["stages"] = resolved_stages(challenge)
     if entry is not None:
         row["entry_id"] = str(entry.id)
         row["opens_at"] = _iso(entry.opens_at)
@@ -558,8 +559,11 @@ def update_entry(teacher, path_id, challenge_id, data: dict) -> dict[str, object
             raise DomainError("Indica si el reto está retirado.")
         entry.withdrawn = withdrawn
     if "weights" in data:
+        stages = resolved_stages(entry.challenge)
         entry.weights = parse_weights(
             data.get("weights"),
+            stages=stages,
+            activity=entry.challenge.activity_type,
             allow_language=entry.challenge.activity_type == Challenge.BUILD,
         )
     if (
@@ -785,6 +789,7 @@ def _body(data: dict) -> tuple[str, dict[str, object], list[ChallengeTestCase]]:
             "source": source,
             "starter": imported.workspace,
         }
+    restrictions["stages"] = parse_stages(data.get("stages"), activity=activity)
     return activity, restrictions, cases
 
 
@@ -1002,6 +1007,7 @@ def _draft(challenge: Challenge) -> dict[str, object]:
         "hints": hints,
         "allowed_blocks": list(challenge.allowed_blocks),
         "weights": resolved_weights(challenge),
+        "stages": resolved_stages(challenge),
     }
 
 
@@ -1059,9 +1065,12 @@ def _fill(
     challenge.time_limit_seconds = limit
     challenge.is_published = True
     activity = _activity(data.get("activity_type"))
+    stages = parse_stages(data.get("stages"), activity=activity)
     challenge.weights = parse_weights(
         data.get("weights"),
         allow_language=activity == Challenge.BUILD,
+        stages=stages,
+        activity=activity,
     )
 
 
