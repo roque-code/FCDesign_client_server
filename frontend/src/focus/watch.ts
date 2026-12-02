@@ -32,6 +32,13 @@ export function enterFullscreen(): void {
 
 export function leaveFullscreen(): void {
   if (!inFullscreen()) return
+  // Al salir de pantalla completa el clic puede “pasar” a un botón debajo
+  // (p. ej. Materias) y sacar al alumno del reto.
+  const root = document.documentElement
+  root.style.pointerEvents = "none"
+  window.setTimeout(() => {
+    root.style.pointerEvents = ""
+  }, 600)
   const doc = document as FullscreenDocument & {
     exitFullscreen?: () => Promise<void>
     webkitExitFullscreen?: () => void

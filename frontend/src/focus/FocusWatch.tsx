@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react"
 import { api, type ExerciseKind, type FocusEvent, type FocusReport } from "../api"
 import { useT } from "../i18n"
 import { awayClock, enterFullscreen, exitsLeft, fullscreenSupported, inFullscreen, leaveFullscreen } from "./watch"
@@ -8,15 +8,25 @@ const SETTLE_MS = 400
 /**
  * Avisa al servidor cuando el alumno deja la plataforma y cuando vuelve.
  * Espera un momento antes de decidir para no contar los diálogos propios del navegador.
+ * `suspended` evita contar blur/fullscreen mientras corre Java u otra acción propia.
  */
-export function useFocusWatch(active: boolean, send: (event: FocusEvent, reason?: "hidden" | "blur") => void) {
+export function useFocusWatch(
+  active: boolean,
+  send: (event: FocusEvent, reason?: "hidden" | "blur") => void,
+  suspended?: MutableRefObject<boolean>,
+) {
   const sender = useRef(send)
+  const pause = useRef(suspended)
   const [fullscreen, setFullscreen] = useState(inFullscreen)
   const [away, setAway] = useState(false)
 
   useEffect(() => {
     sender.current = send
   }, [send])
+
+  useEffect(() => {
+    pause.current = suspended
+  }, [suspended])
 
   useEffect(() => {
     if (!active) return
@@ -26,6 +36,7 @@ export function useFocusWatch(active: boolean, send: (event: FocusEvent, reason?
     setFullscreen(wasFull)
     const settle = () => {
       timer = 0
+      if (pause.current?.current) return
       const hidden = document.visibilityState === "hidden"
       const gone = hidden || !document.hasFocus()
       if (gone && !out) {
@@ -40,12 +51,22 @@ export function useFocusWatch(active: boolean, send: (event: FocusEvent, reason?
     }
     const later = () => {
       if (timer) window.clearTimeout(timer)
+      timer = 0
+      // Si está suspendida (p. ej. Enviar dato a Java), no programar salida.
+      if (pause.current?.current) return
       timer = window.setTimeout(settle, SETTLE_MS)
     }
-    const pasted = () => sender.current("paste")
+    const pasted = () => {
+      if (pause.current?.current) return
+      sender.current("paste")
+    }
     const resized = () => {
       const now = inFullscreen()
       setFullscreen(now)
+      if (pause.current?.current) {
+        wasFull = now
+        return
+      }
       if (wasFull && !now) sender.current("fullscreen")
       wasFull = now
     }

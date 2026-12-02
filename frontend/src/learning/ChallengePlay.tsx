@@ -258,12 +258,14 @@ export function ChallengePlay({
   const attemptStatus = session?.attempt.status ?? ""
   const attemptId = session?.attempt.id ?? ""
   const watched = attemptStatus === "open" && Boolean(session?.attempt.focus)
-  // Mientras corre el código (p. ej. javac) el SO puede quitar el foco un momento;
-  // no contar eso como salida ni dejar la vigilancia reaccionando a ese blur.
-  const { fullscreen } = useFocusWatch(watched && !busy, sendFocus)
+  // Evita contar el blur de javac/pantalla completa al ejecutar; debe activarse
+  // en sincronía (antes del await), no solo con `busy` (el render llega tarde).
+  const focusSuspend = useRef(false)
+  const focusResumeTimer = useRef<number | null>(null)
+  const { fullscreen } = useFocusWatch(watched, sendFocus, focusSuspend)
 
   function sendFocus(event: FocusEvent, reason?: string) {
-    if (!attemptId) return
+    if (!attemptId || focusSuspend.current) return
     const id = attemptId
     void api.focusAttempt(id, event, reason).then(
       (result) => {
@@ -281,11 +283,43 @@ export function ChallengePlay({
     )
   }
 
+  function suspendFocusWatch() {
+    focusSuspend.current = true
+    if (focusResumeTimer.current != null) {
+      window.clearTimeout(focusResumeTimer.current)
+      focusResumeTimer.current = null
+    }
+  }
+
+  /** Mientras Java pide datos (Leer), no contar blur: Enviar no debe verse como salida. */
+  function holdFocusWatchWhileLanguageRuns() {
+    suspendFocusWatch()
+  }
+
+  function resumeFocusWatch(afterMs = 900) {
+    if (focusResumeTimer.current != null) window.clearTimeout(focusResumeTimer.current)
+    const release = () => {
+      if (!document.hasFocus() || document.visibilityState === "hidden") {
+        focusResumeTimer.current = window.setTimeout(release, 300)
+        return
+      }
+      focusSuspend.current = false
+      focusResumeTimer.current = null
+    }
+    focusResumeTimer.current = window.setTimeout(release, afterMs)
+  }
+
   useEffect(() => {
     if (attemptStatus && attemptStatus !== "open") leaveFullscreen()
   }, [attemptStatus])
 
-  useEffect(() => () => leaveFullscreen(), [])
+  useEffect(
+    () => () => {
+      if (focusResumeTimer.current != null) window.clearTimeout(focusResumeTimer.current)
+      leaveFullscreen()
+    },
+    [],
+  )
 
   useEffect(() => {
     const query = window.matchMedia(NARROW_QUERY)
@@ -824,6 +858,7 @@ export function ChallengePlay({
 
   async function validateLanguageCode() {
     if (busy || langSource.trim() === "") return
+    suspendFocusWatch()
     closeForeignSession()
     setBusy(true)
     setLangChecking(true)
@@ -851,15 +886,17 @@ export function ChallengePlay({
     } finally {
       setBusy(false)
       setLangChecking(false)
+      resumeFocusWatch()
     }
   }
 
   async function executeLanguageCode() {
     if (busy || langSource.trim() === "" || !canExecuteToday(account)) return
-    // El clic es gesto de usuario: reafirmar pantalla completa antes del await.
+    // Suspender ANTES de pantalla completa / javac: si no, el blur cuenta como salida.
+    suspendFocusWatch()
+    setBusy(true)
     if (watched) enterFullscreen()
     closeForeignSession()
-    setBusy(true)
     setError("")
     setNote("")
     setOutput("")
@@ -890,13 +927,18 @@ export function ChallengePlay({
       setLangActive(false)
     } finally {
       setBusy(false)
+      // Si el programa sigue pidiendo datos, NO reanudar: el Enviar no debe contar salida.
+      if (foreignSession.current) holdFocusWatchWhileLanguageRuns()
+      else resumeFocusWatch()
     }
   }
 
-  async function sendLanguageInput(event?: { preventDefault(): void }) {
+  async function sendLanguageInput(event?: { preventDefault(): void; stopPropagation(): void }) {
     event?.preventDefault()
+    event?.stopPropagation()
     const current = foreignSession.current
     if (!current || busy) return
+    suspendFocusWatch()
     const text = langInput
     setLangInput("")
     setBusy(true)
@@ -922,11 +964,14 @@ export function ChallengePlay({
       setError(messageOf(caught, t("foreignFailed")))
     } finally {
       setBusy(false)
+      if (foreignSession.current) holdFocusWatchWhileLanguageRuns()
+      else resumeFocusWatch()
     }
   }
 
   async function proveLanguage() {
     const spec = challenge.task.cases ?? []
+    suspendFocusWatch()
     closeForeignSession()
     setBusy(true)
     setError("")
@@ -941,6 +986,7 @@ export function ChallengePlay({
       setError(messageOf(caught, t("challengeContinueError")))
     } finally {
       setBusy(false)
+      resumeFocusWatch()
     }
   }
 
@@ -1516,6 +1562,8 @@ export function ChallengePlay({
                 className="stage-form"
                 onSubmit={(event) => {
                   event.preventDefault()
+                  // Enter en el campo de entrada de Java no debe disparar Demostrar.
+                  if (langWaiting || langActive) return
                   void proveLanguage()
                 }}
               >
@@ -1590,6 +1638,7 @@ export function ChallengePlay({
                     onClick={() => {
                       closeForeignSession()
                       setBusy(false)
+                      resumeFocusWatch()
                     }}
                   >
                     {t("stop")}
@@ -1612,6 +1661,7 @@ export function ChallengePlay({
                         onKeyDown={(event) => {
                           if (event.key !== "Enter") return
                           event.preventDefault()
+                          event.stopPropagation()
                           void sendLanguageInput(event)
                         }}
                         autoComplete="off"

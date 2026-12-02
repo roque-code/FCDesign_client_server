@@ -8,8 +8,14 @@ import { useFocusWatch } from "./FocusWatch"
 
 type Sent = [FocusEvent, string | undefined]
 
-function Probe({ send }: { send: (event: FocusEvent, reason?: "hidden" | "blur") => void }) {
-  useFocusWatch(true, send)
+function Probe({
+  send,
+  suspended,
+}: {
+  send: (event: FocusEvent, reason?: "hidden" | "blur") => void
+  suspended?: { current: boolean }
+}) {
+  useFocusWatch(true, send, suspended)
   return null
 }
 
@@ -91,5 +97,25 @@ describe("useFocusWatch", () => {
       document.dispatchEvent(new Event("fullscreenchange"))
     })
     expect(sent).toEqual([["paste", undefined], ["fullscreen", undefined]])
+  })
+
+  it("no cuenta blur ni salida de pantalla completa mientras está suspendida", () => {
+    const suspended = { current: true }
+    act(() => {
+      root.render(<Probe send={(event, reason) => sent.push([event, reason])} suspended={suspended} />)
+    })
+    focused = false
+    window.dispatchEvent(new Event("blur"))
+    settle()
+    full = document.body
+    document.dispatchEvent(new Event("fullscreenchange"))
+    full = null
+    document.dispatchEvent(new Event("fullscreenchange"))
+    expect(sent).toEqual([])
+    suspended.current = false
+    focused = false
+    window.dispatchEvent(new Event("blur"))
+    settle()
+    expect(sent).toEqual([["leave", "blur"]])
   })
 })
