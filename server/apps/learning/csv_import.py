@@ -290,8 +290,8 @@ def _cases(row: dict[str, str]) -> list[dict[str, object]]:
             raise DomainError("Los casos van seguidos, del 1 en adelante.")
         if not raw_output:
             raise DomainError(f"Falta la salida del caso {index}.")
+        # Conserva cadenas vacías: || es una línea en blanco (nombre o dirección rechazados).
         inputs = [part.strip() for part in raw_inputs.split("|")] if raw_inputs else []
-        inputs = [part for part in inputs if part]
         cases.append({"inputs": inputs, "expected_output": _unescape(raw_output)})
     if not cases:
         raise DomainError("Agrega al menos un caso con su salida.")

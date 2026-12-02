@@ -175,6 +175,34 @@ construir,Duelo de palillos,Construye en PSeInt un juego de palillos para dos ju
     assert stored["cases"][0]["expected_output"].startswith("11\n3\n2\nTURNO 2\n")
 
 
+def test_el_csv_conserva_una_entrada_en_blanco_entre_tubos():
+    teacher = APIClient()
+    register(teacher, email="csv-blanco@ejemplo.test", display_name="Profe Blanco", role="teacher")
+    csv = (
+        "tipo,titulo,enunciado,concepto,dificultad,puntos,minutos,pregunta,respuestas,"
+        "caso1_entradas,caso1_salida,caso2_entradas,caso2_salida,caso3_entradas,caso3_salida,"
+        "caso4_entradas,caso4_salida,caso5_entradas,caso5_salida,caso6_entradas,caso6_salida,"
+        "pista1,pista2,pista3,pista4,pista5\n"
+        "construir,Nombre vacío,Lee un nombre y vuelve a pedirlo si viene vacío.,array,1,10,5,"
+        "¿Qué se imprime ante un nombre vacío?,ERROR NOMBRE,"
+        "1||Ana,1\\n\\nERROR NOMBRE\\nAna\\nOK\\n,"
+        ",,,,,,,,,,"
+        "Pista 1,Pista 2,Pista 3,Pista 4,Pista 5\n"
+    )
+    created = teacher.post("/api/v1/learning/challenges/csv/", {"csv": csv}, format="json")
+    assert created.status_code == 201, created.content
+    stored = _owned(teacher.get("/api/v1/learning/bank/").json(), "Nombre vacío")
+    assert stored["cases"][0]["inputs"] == ["1", "", "Ana"]
+    from apps.learning.progress import _accepts_language_output
+
+    java_out = "ERROR NOMBRE\nOK\n"
+    assert _accepts_language_output(
+        java_out,
+        stored["cases"][0]["expected_output"],
+        stored["cases"][0]["inputs"],
+    )
+
+
 def test_el_formato_rechaza_un_tipo_desconocido():
     teacher = APIClient()
     register(teacher, email="csv-tipo@ejemplo.test", display_name="Profe Tipo", role="teacher")
