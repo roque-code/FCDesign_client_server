@@ -217,9 +217,6 @@ export function TeacherPaths() {
   const [communityPeople, setCommunityPeople] = useState<Record<string, Person[]>>({})
   const [communityIds, setCommunityIds] = useState<string[]>([])
   const [students, setStudents] = useState<LabAuthoredPath["students"]>([])
-  const [groupId, setGroupId] = useState("")
-  const [members, setMembers] = useState<Person[]>([])
-  const [studentId, setStudentId] = useState("")
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [savedNote, setSavedNote] = useState("")
 
@@ -251,9 +248,6 @@ export function TeacherPaths() {
     setCommunityIds(path.communities.map((item) => item.id))
     setStudents(path.students)
     setCommunities(groups)
-    setGroupId("")
-    setMembers([])
-    setStudentId("")
     setConfirmDelete(false)
     setPick("")
     setSavedNote("")
@@ -413,30 +407,16 @@ export function TeacherPaths() {
     }
   }
 
-  async function loadMembers(id: string) {
-    setGroupId(id)
-    setStudentId("")
-    setMembers([])
-    if (!id) return
-    setBusy(true)
-    setError("")
-    try {
-      const detail = await api.community(id)
-      setMembers(detail.students)
-    } catch (caught) {
-      setError(messageOf(caught, t("pathSaveError")))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  function addStudent() {
-    const person = members.find((item) => item.id === Number(studentId))
-    if (!person || students.some((item) => item.id === person.id)) return
-    setStudents((currentStudents) => [
-      ...currentStudents,
-      { id: person.id, display_name: person.display_name, email: person.email },
-    ])
+  function toggleStudent(person: Person) {
+    setStudents((currentStudents) => {
+      if (currentStudents.some((item) => item.id === person.id)) {
+        return currentStudents.filter((item) => item.id !== person.id)
+      }
+      return [
+        ...currentStudents,
+        { id: person.id, display_name: person.display_name, email: person.email },
+      ]
+    })
   }
 
   async function removePath() {
@@ -646,12 +626,13 @@ export function TeacherPaths() {
               {communities.length === 0 ? <p>{t("needCommunity")}</p> : null}
               {communities.map((community) => {
                 const people = communityPeople[community.id] ?? []
+                const wholeGroup = communityIds.includes(community.id)
                 return (
                   <div key={community.id} className="community-block">
                     <label className="check-line">
                       <input
                         type="checkbox"
-                        checked={communityIds.includes(community.id)}
+                        checked={wholeGroup}
                         onChange={() =>
                           setCommunityIds((currentIds) =>
                             currentIds.includes(community.id)
@@ -667,12 +648,25 @@ export function TeacherPaths() {
                     </label>
                     {people.length > 0 ? (
                       <ul className="community-members">
-                        {people.map((person) => (
-                          <li key={person.id}>
-                            <strong>{person.display_name}</strong>
-                            <span>{person.email}</span>
-                          </li>
-                        ))}
+                        {people.map((person) => {
+                          const individually = students.some((item) => item.id === person.id)
+                          return (
+                            <li key={person.id}>
+                              <label className="check-line community-member-pick">
+                                <input
+                                  type="checkbox"
+                                  checked={individually || wholeGroup}
+                                  disabled={wholeGroup}
+                                  onChange={() => toggleStudent(person)}
+                                />
+                                <span>
+                                  <strong>{person.display_name}</strong>
+                                  <span>{person.email}</span>
+                                </span>
+                              </label>
+                            </li>
+                          )
+                        })}
                       </ul>
                     ) : (
                       <p className="community-members-empty">{t("communityHasNoStudents")}</p>
@@ -681,54 +675,11 @@ export function TeacherPaths() {
                 )
               })}
               {students.length > 0 ? (
-                <ul className="assign-people">
-                  {students.map((person) => (
-                    <li key={person.id} className="assign-person">
-                      <span>
-                        <strong>{person.display_name}</strong>
-                        <span className="roster-meta">{person.email}</span>
-                      </span>
-                      <button
-                        type="button"
-                        className="danger"
-                        onClick={() => setStudents((currentStudents) => currentStudents.filter((item) => item.id !== person.id))}
-                      >
-                        {t("removeMember")}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <p className="note">{t("assignIndividuals", { count: students.length })}</p>
               ) : (
                 <p>{t("nobodyAssigned")}</p>
               )}
-              <div className="assign-row">
-                <label>
-                  {t("communityWord")}
-                  <select value={groupId} onChange={(event) => void loadMembers(event.target.value)}>
-                    <option value="">{t("pickCommunityShort")}</option>
-                    {communities.map((community) => (
-                      <option key={community.id} value={community.id}>
-                        {community.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {t("studentWord")}
-                  <select value={studentId} onChange={(event) => setStudentId(event.target.value)}>
-                    <option value="">{t("pickStudent")}</option>
-                    {members.map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {person.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
               <div className="practice-actions">
-                <button type="button" onClick={addStudent} disabled={!studentId}>
-                  {t("assignStudent")}
-                </button>
                 <button type="submit" className="primary" disabled={busy}>
                   {t("saveAssignment")}
                 </button>

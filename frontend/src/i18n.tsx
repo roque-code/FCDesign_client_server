@@ -956,7 +956,8 @@ const es = {
   yourChallenges: "Tus retos",
   catalog: "Catálogo",
   assignNote:
-    "Marca una o varias comunidades. Si la ruta es solo para un alumno, elige su comunidad y pulsa Asignar alumno. Guardar asignación publica la ruta para esas personas.",
+    "Marca toda una comunidad o marca alumnos uno a uno. Guardar asignación publica la ruta para esas personas.",
+  assignIndividuals: "{count} alumno(s) marcados de forma individual.",
   assignSaved: "Asignación guardada. La ruta quedó publicada para {who}.",
   assignCleared: "Se quitó la asignación.",
   communityWord: "Comunidad",
@@ -2351,7 +2352,8 @@ const en: { [Key in keyof typeof es]: string } = {
   yourChallenges: "Your challenges",
   catalog: "Catalog",
   assignNote:
-    "Check one or more communities. If the path is only for one student, choose their community and press Assign student. Saving the assignment publishes the path for those people.",
+    "Check a whole community or mark students one by one. Saving the assignment publishes the path for those people.",
+  assignIndividuals: "{count} student(s) marked individually.",
   assignSaved: "Assignment saved. The path is published for {who}.",
   assignCleared: "The assignment was removed.",
   communityWord: "Community",
