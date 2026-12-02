@@ -29,7 +29,14 @@ from apps.learning.models import (
     PathAssignment,
     PathEntry,
 )
-from apps.learning.rubric import parse_stages, parse_weights, resolved_stages, resolved_weights
+from apps.learning.rubric import (
+    filled_weights,
+    masked_weights,
+    parse_stages,
+    parse_weights,
+    resolved_stages,
+    resolved_weights,
+)
 from config.errors import DomainError
 from language_core.block_adapter import adapt_workspace
 from language_core.block_import import workspace_from_source
@@ -84,9 +91,10 @@ def _challenge_row(
     }
     if position is not None:
         row["position"] = position
-    row["weights"] = resolved_weights(challenge, entry)
-    row["challenge_weights"] = resolved_weights(challenge)
-    row["stages"] = resolved_stages(challenge)
+    stages = resolved_stages(challenge)
+    row["weights"] = masked_weights(resolved_weights(challenge, entry), challenge)
+    row["challenge_weights"] = masked_weights(resolved_weights(challenge), challenge)
+    row["stages"] = stages
     if entry is not None:
         row["entry_id"] = str(entry.id)
         row["opens_at"] = _iso(entry.opens_at)
@@ -1090,6 +1098,19 @@ def create_challenge(teacher, data: dict) -> dict[str, object]:
     return _draft(challenge)
 
 
+def _sync_path_weights(challenge: Challenge) -> None:
+    """Si una etapa dejó de pedirse, las ponderaciones de la ruta no la siguen sumando."""
+    for entry in PathEntry.objects.filter(challenge=challenge):
+        stored = filled_weights(entry.weights)
+        if stored is None:
+            continue
+        masked = masked_weights(stored, challenge)
+        if masked == stored:
+            continue
+        entry.weights = masked if sum(masked.values()) == 100 else {}
+        entry.save(update_fields=["weights"])
+
+
 @transaction.atomic
 def update_challenge(teacher, challenge_id, data: dict) -> dict[str, object]:
     if not isinstance(data, dict):
@@ -1103,6 +1124,7 @@ def update_challenge(teacher, challenge_id, data: dict) -> dict[str, object]:
         raise DomainError("Ya existe un reto con ese título.") from exc
     attach_figures(challenge, teacher)
     _apply_content(challenge, data)
+    _sync_path_weights(challenge)
     return _draft(challenge)
 
 

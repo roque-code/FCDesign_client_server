@@ -89,13 +89,26 @@ export function withStageToggle(
   if (activity !== "build") nextStages.lenguaje = false
   if (activity !== "build" && activity !== "predict") nextStages.construir = false
   const nextWeights = { ...weights }
+  let freed = 0
   if (!asked) {
-    for (const key of STAGE_WEIGHTS[stage]) nextWeights[key] = 0
+    for (const key of STAGE_WEIGHTS[stage]) {
+      freed += nextWeights[key]
+      nextWeights[key] = 0
+    }
     if ((activity === "classify" || activity === "order") && stage === "razonar") {
+      freed += nextWeights.correccion
       nextWeights.correccion = 0
     }
   }
-  return { stages: nextStages, weights: nextWeights }
+  const masked = maskWeights(activity, nextStages, nextWeights)
+  if (freed > 0) {
+    const receivers = WEIGHT_KEYS.filter((key) => stageAskedForWeight(activity, nextStages, key))
+    const target = receivers.includes("autonomia")
+      ? "autonomia"
+      : receivers[0]
+    if (target) masked[target] = Math.min(100, masked[target] + freed)
+  }
+  return { stages: nextStages, weights: masked }
 }
 
 export function stageAskedForWeight(activity: string, stages: LabStages, key: WeightKey): boolean {

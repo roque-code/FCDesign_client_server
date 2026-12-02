@@ -15,7 +15,16 @@ import {
 import { translatedMessage, useT, type MessageKey } from "../i18n"
 import { ChallengeForm } from "./ChallengeForm"
 import { WeightFields } from "./WeightFields"
-import { maskWeights, parseStages, parseWeights, weightTotal, type LabStages, type LabWeights } from "./weights"
+import {
+  STAGE_KEYS,
+  WEIGHT_KEYS,
+  maskWeights,
+  parseStages,
+  parseWeights,
+  weightTotal,
+  type LabStages,
+  type LabWeights,
+} from "./weights"
 
 const ACTIVITY: Record<string, MessageKey> = {
   classify: "classify",
@@ -71,16 +80,25 @@ function ChallengeSchedule({
   const t = useT()
   const [opens, setOpens] = useState(toLocalInput(item.opens_at))
   const [closes, setCloses] = useState(toLocalInput(item.closes_at))
-  const [weights, setWeights] = useState<LabWeights>(() => parseWeights(item.weights, item.activity_type))
+  const stageMark = item.stages
+    ? STAGE_KEYS.map((key) => `${key}:${item.stages?.[key] ? 1 : 0}`).join("|")
+    : ""
+  const weightMark = item.weights
+    ? WEIGHT_KEYS.map((key) => `${key}:${item.weights?.[key] ?? ""}`).join("|")
+    : ""
+  const [weights, setWeights] = useState<LabWeights>(() =>
+    maskWeights(item.activity_type, parseStages(item.stages, item.activity_type), parseWeights(item.weights, item.activity_type)),
+  )
   const [stages, setStages] = useState<LabStages>(() => parseStages(item.stages, item.activity_type))
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
+    const nextStages = parseStages(item.stages, item.activity_type)
     setOpens(toLocalInput(item.opens_at))
     setCloses(toLocalInput(item.closes_at))
-    setWeights(parseWeights(item.weights, item.activity_type))
-    setStages(parseStages(item.stages, item.activity_type))
-  }, [item.opens_at, item.closes_at, item.weights, item.stages, item.activity_type])
+    setStages(nextStages)
+    setWeights(maskWeights(item.activity_type, nextStages, parseWeights(item.weights, item.activity_type)))
+  }, [item.opens_at, item.closes_at, item.activity_type, stageMark, weightMark, item.stages, item.weights])
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -318,11 +336,12 @@ export function TeacherPaths() {
       setConcepts(available.concepts)
       const rows = current.challenges.map((item) => ({ id: item.id, entry_id: item.entry_id }))
       const next = rows.some((row) => row.id === draft.id) ? rows : [...rows, { id: draft.id, entry_id: null }]
-      const saved = await api.setLabChallenges(
+      await api.setLabChallenges(
         current.id,
         next.map((row) => row.id),
         next.map((row) => row.entry_id),
       )
+      const saved = await api.labAuthored(current.id)
       setCurrent(saved)
       setEditor(null)
       await reload()
