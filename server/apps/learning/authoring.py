@@ -100,6 +100,7 @@ def _challenge_row(
         row["opens_at"] = _iso(entry.opens_at)
         row["closes_at"] = _iso(entry.closes_at)
         row["withdrawn"] = entry.withdrawn
+        row["max_attempts"] = entry.max_attempts
     return row
 
 
@@ -543,6 +544,16 @@ def _moment(value: object, field: str):
     return parsed
 
 
+def _max_attempts(value: object) -> int | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise DomainError("Los intentos no son válidos.")
+    if value < 1 or value > 100:
+        raise DomainError("Los intentos van de 1 a 100.")
+    return value
+
+
 @transaction.atomic
 def update_entry(teacher, path_id, challenge_id, data: dict) -> dict[str, object]:
     path = LearningPath.objects.select_for_update().get(pk=_owned(teacher, path_id).pk)
@@ -566,6 +577,8 @@ def update_entry(teacher, path_id, challenge_id, data: dict) -> dict[str, object
         if not isinstance(withdrawn, bool):
             raise DomainError("Indica si el reto está retirado.")
         entry.withdrawn = withdrawn
+    if "max_attempts" in data:
+        entry.max_attempts = _max_attempts(data.get("max_attempts"))
     if "weights" in data:
         stages = resolved_stages(entry.challenge)
         entry.weights = parse_weights(

@@ -56,7 +56,9 @@ function ChallengeRow({
           {item.closes_at ? <span>{t("untilDate", { when: formatWhen(item.closes_at, locale) })}</span> : null}
           {item.withdrawn ? <span className="roster-state roster-state-locked">{t("withdrawn")}</span> : null}
           {item.time_limit_seconds ? <span>{formatLimit(item.time_limit_seconds)}</span> : null}
-          {item.attempt_count > 0 ? (
+          {item.max_attempts != null ? (
+            <span>{t("attemptsUsed", { used: item.attempt_count, max: item.max_attempts })}</span>
+          ) : item.attempt_count > 0 ? (
             <span>{item.attempt_count === 1 ? t("attemptOne") : t("attemptMany", { count: item.attempt_count })}</span>
           ) : null}
         </p>

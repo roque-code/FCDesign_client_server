@@ -974,10 +974,11 @@ export function ChallengePlay({
 
   const history = session.history ?? []
   const studentBuild = attempt.draft ?? attempt.solution ?? null
-  const languageSide = current === "lenguaje" && !finished && !timedOut && studentBuild != null
+  const languageStage = current === "lenguaje" && !finished && !timedOut
+  const languagePseudo = languageStage && studentBuild != null
   const showGuide = narrow || panels.guide
   const showPrompt = narrow || panels.prompt
-  const showPseudo = languageSide && (narrow || panels.pseudo)
+  const showPseudo = languagePseudo && (narrow || panels.pseudo)
   const showPromptPanel = showPrompt || showPseudo
   const showCases = showCanvas && !finished && !timedOut && (narrow || panels.cases)
   const leftOpen = showGuide || showCases
@@ -1012,7 +1013,7 @@ export function ChallengePlay({
     ["guide", t("stages")],
     ["prompt", t("promptKicker")],
   ]
-  if (languageSide) toggles.push(["pseudo", t("pseudocode")])
+  if (languagePseudo) toggles.push(["pseudo", t("pseudocode")])
   if (building) toggles.push(["cases", t("casesWord")])
 
   const casesPanel =
@@ -1632,10 +1633,10 @@ export function ChallengePlay({
         ) : null}
         {rightOpen ? (
           <aside className="build-right challenge-right enunciado" ref={rightRef}>
-            {languageSide && studentBuild ? (
+            {languageStage ? (
               <section className="enunciado build-brief challenge-prompt challenge-pseudo">
                 {showPrompt ? promptBody : null}
-                {showPseudo ? (
+                {showPseudo && studentBuild ? (
                   <div className={`enunciado-body challenge-pseudo-source${showPrompt ? "" : " challenge-pseudo-alone"}`}>
                     <p className="enunciado-kicker">{t("pseudocode")}</p>
                     <p className="note">{t("languageTranscribeNote")}</p>

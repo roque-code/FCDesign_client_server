@@ -80,6 +80,7 @@ function ChallengeSchedule({
   const t = useT()
   const [opens, setOpens] = useState(toLocalInput(item.opens_at))
   const [closes, setCloses] = useState(toLocalInput(item.closes_at))
+  const [attempts, setAttempts] = useState(item.max_attempts == null ? "" : String(item.max_attempts))
   const stageMark = item.stages
     ? STAGE_KEYS.map((key) => `${key}:${item.stages?.[key] ? 1 : 0}`).join("|")
     : ""
@@ -96,9 +97,10 @@ function ChallengeSchedule({
     const nextStages = parseStages(item.stages, item.activity_type)
     setOpens(toLocalInput(item.opens_at))
     setCloses(toLocalInput(item.closes_at))
+    setAttempts(item.max_attempts == null ? "" : String(item.max_attempts))
     setStages(nextStages)
     setWeights(maskWeights(item.activity_type, nextStages, parseWeights(item.weights, item.activity_type)))
-  }, [item.opens_at, item.closes_at, item.activity_type, stageMark, weightMark, item.stages, item.weights])
+  }, [item.opens_at, item.closes_at, item.max_attempts, item.activity_type, stageMark, weightMark, item.stages, item.weights])
 
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -112,6 +114,14 @@ function ChallengeSchedule({
       onError(t("weightMust100"))
       return
     }
+    let maxAttempts: number | null = null
+    if (attempts.trim() !== "") {
+      maxAttempts = Number(attempts)
+      if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 100) {
+        onError(t("attemptsRange"))
+        return
+      }
+    }
     setSaving(true)
     try {
       onSaved(
@@ -119,6 +129,7 @@ function ChallengeSchedule({
           entry_id: item.entry_id,
           opens_at: fromLocalInput(opens),
           closes_at: fromLocalInput(closes),
+          max_attempts: maxAttempts,
           weights: rubric,
         }),
       )
@@ -153,6 +164,17 @@ function ChallengeSchedule({
         <label>
           {t("ends")}
           <input type="datetime-local" value={closes} onChange={(event) => setCloses(event.target.value)} />
+        </label>
+        <label>
+          {t("maxAttempts")}
+          <input
+            type="number"
+            min={1}
+            max={100}
+            value={attempts}
+            onChange={(event) => setAttempts(event.target.value)}
+            placeholder={t("attemptsUnlimited")}
+          />
         </label>
         <div className="practice-actions">
           <button type="submit" disabled={busy || saving}>

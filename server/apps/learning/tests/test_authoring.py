@@ -1237,3 +1237,94 @@ def test_el_docente_elige_que_etapas_se_piden():
     )
     assert closed.status_code == 200, closed.content
     assert closed.json()["attempt"]["score"] == 100
+
+
+def test_la_ruta_limita_los_intentos_del_reto():
+    teacher = _teacher("intentos-profe@ejemplo.test", "Profe Intentos")
+    student, student_id = _student("intentos-alumno@ejemplo.test", "Alumno Intentos")
+    ids = _catalog_ids()
+    assert ids
+    path = teacher.post(
+        "/api/v1/learning/authored/",
+        {"name": "Con intentos", "description": ""},
+        format="json",
+    )
+    assert path.status_code == 201, path.content
+    path_id = path.json()["id"]
+    placed = teacher.put(
+        f"/api/v1/learning/authored/{path_id}/challenges/",
+        {"challenge_ids": [ids[0]]},
+        format="json",
+    )
+    assert placed.status_code == 200, placed.content
+    entry_id = placed.json()["challenges"][0]["entry_id"]
+    assert placed.json()["challenges"][0].get("max_attempts") is None
+
+    limited = teacher.patch(
+        f"/api/v1/learning/authored/{path_id}/challenges/{ids[0]}/",
+        {"entry_id": entry_id, "max_attempts": 1},
+        format="json",
+    )
+    assert limited.status_code == 200, limited.content
+    assert limited.json()["challenges"][0]["max_attempts"] == 1
+    bad = teacher.patch(
+        f"/api/v1/learning/authored/{path_id}/challenges/{ids[0]}/",
+        {"entry_id": entry_id, "max_attempts": 0},
+        format="json",
+    )
+    assert bad.status_code == 400
+
+    group = teacher.post("/api/v1/communities/", {"name": "Grupo intentos"}, format="json")
+    assert group.status_code == 201, group.content
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{group.json()['id']}/members/",
+            {"user_id": student_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    assert (
+        teacher.put(
+            f"/api/v1/learning/authored/{path_id}/assignments/",
+            {"community_ids": [group.json()["id"]], "student_ids": [student_id]},
+            format="json",
+        ).status_code
+        == 200
+    )
+
+    listed = student.get("/api/v1/learning/paths/").json()["results"]
+    row = next(item for item in listed if item["id"] == path_id)["challenges"][0]
+    assert row["max_attempts"] == 1
+
+    first = student.post(
+        f"/api/v1/learning/challenges/{ids[0]}/attempts/",
+        {"path_id": path_id},
+        format="json",
+    )
+    assert first.status_code == 200, first.content
+    attempt_id = first.json()["attempt"]["id"]
+    ChallengeAttempt.objects.filter(pk=attempt_id).update(status=ChallengeAttempt.ABANDONED)
+
+    blocked = student.post(
+        f"/api/v1/learning/challenges/{ids[0]}/attempts/",
+        {"path_id": path_id},
+        format="json",
+    )
+    assert blocked.status_code == 403
+    assert "intentos" in blocked.json()["error"]["message"].casefold()
+
+    cleared = teacher.patch(
+        f"/api/v1/learning/authored/{path_id}/challenges/{ids[0]}/",
+        {"entry_id": entry_id, "max_attempts": None},
+        format="json",
+    )
+    assert cleared.status_code == 200, cleared.content
+    assert cleared.json()["challenges"][0]["max_attempts"] is None
+    again = student.post(
+        f"/api/v1/learning/challenges/{ids[0]}/attempts/",
+        {"path_id": path_id},
+        format="json",
+    )
+    assert again.status_code == 200, again.content
+    assert again.json()["attempt"]["status"] == "open"

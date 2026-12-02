@@ -211,6 +211,7 @@ class PathEntry(models.Model):
     opens_at = models.DateTimeField(null=True, blank=True)
     closes_at = models.DateTimeField(null=True, blank=True)
     withdrawn = models.BooleanField(default=False)
+    max_attempts = models.PositiveIntegerField(null=True, blank=True)
     weights = models.JSONField(default=dict)
 
     class Meta:

@@ -559,11 +559,15 @@
 
 .schedule-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
   gap: 0.55rem;
   align-items: end;
   margin-top: 0.65rem;
   min-width: 0;
+}
+
+.schedule-grid .practice-actions {
+  grid-column: 1 / -1;
 }
 
 .schedule-grid > * {

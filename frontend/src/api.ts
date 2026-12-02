@@ -408,6 +408,7 @@ export type LabPathChallenge = {
   withdrawn?: boolean
   time_limit_seconds: number | null
   attempt_count: number
+  max_attempts?: number | null
   in_progress?: boolean
   score?: number | null
 }
@@ -623,6 +624,7 @@ export type LabAuthoredChallenge = LabCatalogChallenge & {
   opens_at: string | null
   closes_at: string | null
   withdrawn: boolean
+  max_attempts?: number | null
 }
 
 export type LabAuthoredPath = {
@@ -1332,6 +1334,7 @@ export const api = {
       opens_at?: string | null
       closes_at?: string | null
       withdrawn?: boolean
+      max_attempts?: number | null
       weights?: LabWeights
     },
   ) =>

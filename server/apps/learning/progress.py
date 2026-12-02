@@ -123,6 +123,7 @@ def path_payload(user, path: LearningPath | None = None) -> dict[str, object]:
                 "withdrawn": False if entry is None else entry.withdrawn,
                 "time_limit_seconds": challenge.time_limit_seconds,
                 "attempt_count": closed_counts.get(challenge.id, 0),
+                "max_attempts": None if entry is None else entry.max_attempts,
                 "in_progress": challenge.id in in_progress,
             }
         )
@@ -192,6 +193,7 @@ def start_attempt(user, challenge_id, path_id: object = None) -> dict[str, objec
             _abandon(current)
             current = None
         if current is None:
+            _ensure_attempts_left(user, challenge, path)
             current = ChallengeAttempt.objects.create(
                 user=user,
                 challenge=challenge,
@@ -594,6 +596,34 @@ def _span(entry: PathEntry, now) -> str:
     if entry.closes_at is not None and now >= entry.closes_at:
         return "past"
     return "open"
+
+
+def _path_entry(path: LearningPath, challenge: Challenge) -> PathEntry | None:
+    copies = list(
+        PathEntry.objects.filter(path=path, challenge=challenge).order_by("position")
+    )
+    if not copies:
+        return None
+    now = timezone.now()
+    open_copies = [entry for entry in copies if _span(entry, now) == "open"]
+    return open_copies[-1] if open_copies else copies[-1]
+
+
+def _ensure_attempts_left(user, challenge: Challenge, path: LearningPath) -> None:
+    entry = _path_entry(path, challenge)
+    if entry is None or entry.max_attempts is None:
+        return
+    used = (
+        ChallengeAttempt.objects.filter(user=user, challenge=challenge)
+        .filter(_path_scope(path))
+        .count()
+    )
+    if used >= entry.max_attempts:
+        raise DomainError(
+            "Ya usaste todos los intentos de este reto.",
+            code="locked",
+            status_code=403,
+        )
 
 
 def _ensure_open(user, challenge: Challenge, path: LearningPath) -> None:
