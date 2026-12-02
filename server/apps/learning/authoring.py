@@ -759,7 +759,8 @@ def _inputs(value: object) -> list[str]:
         return []
     if not isinstance(value, list):
         raise DomainError("Las entradas no son válidas.")
-    rows = [_block(item, "Las entradas", 240, required=True) for item in value]
+    # required=False: una cadena vacía es una lectura en blanco (|| en el CSV).
+    rows = [_block(item, "Las entradas", 240, required=False) for item in value]
     if len(rows) > 120:
         raise DomainError("Las entradas tienen demasiados elementos.")
     return rows
