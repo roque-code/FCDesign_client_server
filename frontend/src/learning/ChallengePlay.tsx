@@ -103,6 +103,32 @@ function messageOf(error: unknown, fallback: string): string {
   return error instanceof ApiError ? translatedMessage(error.message) : fallback
 }
 
+function rankedCases(rows: LabCase[]): LabCase[] {
+  return [...rows].sort((left, right) => Number(left.passed) - Number(right.passed))
+}
+
+function CaseResults({
+  rows,
+  passedLabel,
+  failedLabel,
+}: {
+  rows: LabCase[]
+  passedLabel: string
+  failedLabel: string
+}) {
+  return (
+    <ul className="case-list">
+      {rankedCases(rows).map((item, index) => (
+        <li key={`${item.name}-${index}`} className={item.passed ? "case-pass" : "case-fail"}>
+          <strong>{item.passed ? passedLabel : failedLabel}</strong>
+          <span> · {item.name}</span>
+          <pre className="lab-output">{item.output || "—"}</pre>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 const NARROW_QUERY = "(max-width: 980px)"
 const PANELS_KEY = "traza.challenge-panels"
 
@@ -226,7 +252,9 @@ export function ChallengePlay({
   const attemptStatus = session?.attempt.status ?? ""
   const attemptId = session?.attempt.id ?? ""
   const watched = attemptStatus === "open" && Boolean(session?.attempt.focus)
-  const { fullscreen } = useFocusWatch(watched, sendFocus)
+  // Mientras corre el código (p. ej. javac) el SO puede quitar el foco un momento;
+  // no contar eso como salida ni dejar la vigilancia reaccionando a ese blur.
+  const { fullscreen } = useFocusWatch(watched && !busy, sendFocus)
 
   function sendFocus(event: FocusEvent, reason?: string) {
     if (!attemptId) return
@@ -777,6 +805,8 @@ export function ChallengePlay({
 
   async function executeLanguageCode() {
     if (busy || langSource.trim() === "" || !canExecuteToday(account)) return
+    // El clic es gesto de usuario: reafirmar pantalla completa antes del await.
+    if (watched) enterFullscreen()
     closeForeignSession()
     setBusy(true)
     setError("")
@@ -812,8 +842,8 @@ export function ChallengePlay({
     }
   }
 
-  async function sendLanguageInput(event: FormEvent) {
-    event.preventDefault()
+  async function sendLanguageInput(event?: { preventDefault(): void }) {
+    event?.preventDefault()
     const current = foreignSession.current
     if (!current || busy) return
     const text = langInput
@@ -1270,14 +1300,7 @@ export function ChallengePlay({
                     <p className={cases?.some((item) => !item.passed) ? "error" : "note"}>{note}</p>
                   ) : null}
                   {cases ? (
-                    <ul className="case-list">
-                      {cases.map((item) => (
-                        <li key={item.name}>
-                          {item.passed ? t("passed") : t("mismatch")} · {item.name}
-                          <pre className="lab-output">{item.output}</pre>
-                        </li>
-                      ))}
-                    </ul>
+                    <CaseResults rows={cases} passedLabel={t("passed")} failedLabel={t("mismatch")} />
                   ) : null}
                   {labRun || output ? (
                     <div className="build-console">
@@ -1520,37 +1543,45 @@ export function ChallengePlay({
                     {t("prove")}
                   </button>
                 </div>
-                {note && current === "lenguaje" ? <p className="note">{note}</p> : null}
+                {note && current === "lenguaje" ? (
+                  <p className={langCases?.some((item) => !item.passed) ? "error" : "note"}>{note}</p>
+                ) : null}
                 {output && current === "lenguaje" ? <pre className="lab-output">{output}</pre> : null}
                 {langWaiting ? (
-                  <form className="lab-input" onSubmit={(event) => void sendLanguageInput(event)}>
+                  <div className="lab-input">
                     <label>
                       {t("yourAnswer")}
                       <input
                         value={langInput}
                         onChange={(event) => setLangInput(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter") return
+                          event.preventDefault()
+                          void sendLanguageInput(event)
+                        }}
                         autoComplete="off"
                       />
                     </label>
-                    <button type="submit" disabled={busy}>
+                    <button type="button" disabled={busy} onClick={(event) => void sendLanguageInput(event)}>
                       {t("send")}
                     </button>
-                  </form>
+                  </div>
                 ) : null}
                 {grade != null ? (
                   <p className={specCases.length === 0 || grade === 100 ? "note" : "error"}>
-                    {specCases.length === 0 ? t("languageDelivered") : t("languageGrade", { percent: grade })}
+                    {specCases.length === 0
+                      ? t("languageDelivered")
+                      : grade === 100
+                        ? t("languageGrade", { percent: grade })
+                        : t("languageGradePartial", {
+                            percent: grade,
+                            done: langCases?.filter((item) => item.passed).length ?? 0,
+                            total: langCases?.length ?? specCases.length,
+                          })}
                   </p>
                 ) : null}
                 {langCases && langCases.length > 0 ? (
-                  <ul className="case-list">
-                    {langCases.map((item) => (
-                      <li key={item.name}>
-                        {item.passed ? t("passed") : t("mismatch")} · {item.name}
-                        <pre className="lab-output">{item.output}</pre>
-                      </li>
-                    ))}
-                  </ul>
+                  <CaseResults rows={langCases} passedLabel={t("passed")} failedLabel={t("mismatch")} />
                 ) : null}
                 {specCases.length > 0 ? (
                   <>
@@ -1592,14 +1623,7 @@ export function ChallengePlay({
                             total: cases.length,
                           })}
                     </p>
-                    <ul className="case-list">
-                      {cases.map((item) => (
-                        <li key={item.name}>
-                          {item.passed ? t("passed") : t("mismatch")} · {item.name}
-                          <pre className="lab-output">{item.output}</pre>
-                        </li>
-                      ))}
-                    </ul>
+                    <CaseResults rows={cases} passedLabel={t("passed")} failedLabel={t("mismatch")} />
                   </>
                 ) : null}
                 {explainRequired ? (

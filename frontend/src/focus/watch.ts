@@ -31,8 +31,18 @@ export function enterFullscreen(): void {
 }
 
 export function leaveFullscreen(): void {
-  if (!document.fullscreenElement) return
-  void document.exitFullscreen().catch(() => undefined)
+  if (!inFullscreen()) return
+  const doc = document as FullscreenDocument & {
+    exitFullscreen?: () => Promise<void>
+    webkitExitFullscreen?: () => void
+  }
+  try {
+    const asked = doc.exitFullscreen ? doc.exitFullscreen() : undefined
+    if (asked && typeof asked.catch === "function") asked.catch(() => undefined)
+    else doc.webkitExitFullscreen?.()
+  } catch {
+    // Ignorar si el documento ya no está en pantalla completa.
+  }
 }
 
 export function awayClock(seconds: number): string {

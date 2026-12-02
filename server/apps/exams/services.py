@@ -775,7 +775,7 @@ def start_attempt(user: User, exam_id, ip_address: str | None) -> ExamAttempt:
             if current is not None:
                 current = _expire(current, now)
                 if current.state == ExamAttempt.OPEN:
-                    return current
+                    return _sync_focus(current)
             state = window_of(exam, now)
             if state == "upcoming":
                 raise DomainError("El examen todavía no abre.")
@@ -956,12 +956,30 @@ def submit_attempt(user: User, attempt_id, data: dict, ip_address: str | None) -
     return attempt
 
 
+def _sync_focus(attempt: ExamAttempt) -> ExamAttempt:
+    """Alinea la vigilancia del intento abierto con la regla actual del grupo del examen."""
+    if attempt.state != ExamAttempt.OPEN:
+        return attempt
+    rules = focus_rules(attempt.student, attempt.exam.community)
+    if watching(attempt.focus):
+        if rules["watched"]:
+            return attempt
+        attempt.focus = {}
+        attempt.save(update_fields=["focus"])
+        return attempt
+    if rules["watched"]:
+        attempt.focus = focus_start(rules)
+        attempt.save(update_fields=["focus"])
+    return attempt
+
+
 def focus_attempt(user: User, attempt_id, data: dict, ip_address: str | None) -> ExamAttempt:
     """Registra una salida o un regreso. Al llegar al límite del grupo entrega lo que haya."""
     event, reason = focus_event(data)
     attempt = _student_attempt(user, attempt_id)
     with transaction.atomic():
         attempt = ExamAttempt.objects.select_for_update().select_related("exam").get(pk=attempt.pk)
+        attempt = _sync_focus(attempt)
         if attempt.state != ExamAttempt.OPEN or not watching(attempt.focus):
             return attempt
         now = timezone.now()

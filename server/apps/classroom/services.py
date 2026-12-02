@@ -529,6 +529,18 @@ def _focus_limit(value: object) -> int | None:
     return value
 
 
+def release_open_focus(users: list[User]) -> None:
+    """Quita la vigilancia de retos y exámenes abiertos si el alumno ya no está vigilado."""
+    from apps.exams.models import ExamAttempt
+    from apps.learning.models import ChallengeAttempt
+
+    for person in users:
+        if focus_rules(person)["watched"]:
+            continue
+        ChallengeAttempt.objects.filter(user=person, status=ChallengeAttempt.OPEN).update(focus={})
+        ExamAttempt.objects.filter(student=person, state=ExamAttempt.OPEN).update(focus={})
+
+
 @transaction.atomic
 def set_community_focus(
     user: User,
@@ -548,6 +560,13 @@ def set_community_focus(
         community.focus_limit = _focus_limit(data.get("focus_limit"))
         fields.append("focus_limit")
     community.save(update_fields=fields)
+    students = list(
+        User.objects.filter(
+            memberships__community=community,
+            profile__role=Profile.STUDENT,
+        ).distinct()
+    )
+    release_open_focus(students)
     record(
         "community.focus",
         actor=user,
@@ -580,6 +599,7 @@ def set_member_focus(
         raise DomainError("La vigilancia se ajusta para un alumno.")
     membership.focus_watch = flag
     membership.save(update_fields=["focus_watch"])
+    release_open_focus([membership.user])
     record(
         "community.member_focus",
         actor=user,

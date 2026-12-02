@@ -152,6 +152,42 @@ def test_el_examen_registra_salidas_y_se_entrega_solo_a_la_tercera(client):
     assert bad.status_code == 400
 
 
+def test_apagar_la_comunidad_quita_la_vigilancia_del_reto_abierto(client):
+    group, (ana, _ana_me), _luis = _classroom(client)
+    client.patch(
+        f"/api/v1/communities/{group['id']}/",
+        {"focus_watch": True, "focus_limit": 2},
+        format="json",
+    )
+    rows = ana.get("/api/v1/learning/path/").json()["challenges"]
+    challenge = rows[0]["id"]
+    opened = ana.post(f"/api/v1/learning/challenges/{challenge}/attempts/", {}, format="json")
+    assert opened.status_code == 200, opened.content
+    attempt = opened.json()["attempt"]
+    assert attempt["focus"]["limit"] == 2
+    assert ChallengeAttempt.objects.get(pk=attempt["id"]).focus.get("watched") is True
+
+    reset = client.patch(
+        f"/api/v1/communities/{group['id']}/",
+        {"focus_watch": False},
+        format="json",
+    )
+    assert reset.status_code == 200, reset.content
+    stored = ChallengeAttempt.objects.get(pk=attempt["id"])
+    assert stored.focus == {}
+    resumed = ana.post(f"/api/v1/learning/challenges/{challenge}/attempts/", {}, format="json")
+    assert resumed.status_code == 200, resumed.content
+    assert resumed.json()["attempt"]["focus"] is None
+    leave = ana.post(
+        f"/api/v1/learning/attempts/{attempt['id']}/focus/",
+        {"event": "leave", "reason": "blur"},
+        format="json",
+    )
+    assert leave.status_code == 200, leave.content
+    assert leave.json()["attempt"]["focus"] is None
+    assert leave.json()["attempt"]["status"] == "open"
+
+
 def test_el_reto_se_cierra_solo_y_el_docente_ve_las_salidas(client):
     group, (ana, ana_me), _luis = _classroom(client)
     client.patch(

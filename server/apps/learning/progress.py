@@ -181,6 +181,23 @@ def challenge_payload(user, challenge_id) -> dict[str, object]:
     }
 
 
+def _sync_focus(attempt: ChallengeAttempt) -> ChallengeAttempt:
+    """Alinea la vigilancia del intento abierto con la regla actual del alumno."""
+    if attempt.status != ChallengeAttempt.OPEN:
+        return attempt
+    rules = focus_rules(attempt.user)
+    if watching(attempt.focus):
+        if rules["watched"]:
+            return attempt
+        attempt.focus = {}
+        attempt.save(update_fields=["focus"])
+        return attempt
+    if rules["watched"]:
+        attempt.focus = focus_start(rules)
+        attempt.save(update_fields=["focus"])
+    return attempt
+
+
 def start_attempt(user, challenge_id, path_id: object = None) -> dict[str, object]:
     challenge = _published(challenge_id)
     path = _bound_path(user, challenge, path_id)
@@ -200,6 +217,8 @@ def start_attempt(user, challenge_id, path_id: object = None) -> dict[str, objec
                 path=path,
                 focus=focus_start(focus_rules(user)),
             )
+        else:
+            current = _sync_focus(current)
     return _bundle(current)
 
 
@@ -419,7 +438,7 @@ def focus_attempt(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
     with transaction.atomic():
         found = _owned_attempt(user, attempt_id)
         ChallengeAttempt.objects.select_for_update().get(pk=found.pk)
-        attempt = _owned_attempt(user, attempt_id)
+        attempt = _sync_focus(_owned_attempt(user, attempt_id))
         if attempt.status != ChallengeAttempt.OPEN or not watching(attempt.focus):
             return _bundle(attempt)
         if _late(attempt):

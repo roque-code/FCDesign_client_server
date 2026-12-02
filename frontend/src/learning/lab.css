@@ -847,6 +847,24 @@
   gap: 0.55rem;
   margin: 0;
   padding: 0;
+  list-style: none;
+}
+
+.case-list .case-fail,
+.case-list .case-pass {
+  padding: 0.55rem 0.7rem;
+  border-radius: 0.7rem;
+  border: 1px solid var(--line);
+  background: var(--sheet);
+}
+
+.case-list .case-fail {
+  border-color: color-mix(in srgb, #b42318 55%, var(--line));
+  background: color-mix(in srgb, #b42318 10%, var(--sheet));
+}
+
+.case-list .case-fail > strong {
+  color: #b42318;
 }
 
 .stage-form label,
