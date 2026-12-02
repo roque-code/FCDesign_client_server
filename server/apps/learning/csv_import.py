@@ -16,7 +16,7 @@ from apps.learning.models import Challenge
 from config.errors import DomainError
 from language_core.block_adapter import adapt_workspace
 
-_MAX_BYTES = 1_000_000
+_MAX_BYTES = 5_000_000
 _MAX_ROWS = 250
 _TYPES = {
     "clasificar": "classify",

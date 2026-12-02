@@ -42,7 +42,8 @@ from language_core.block_adapter import adapt_workspace
 from language_core.block_import import workspace_from_source
 
 NOT_FOUND = "not_found"
-_PROMPT_LIMIT = 20_000
+_PROMPT_LIMIT = 200_000
+_OUTPUT_LIMIT = 100_000
 _MISSING_PATH = "No se encontró la ruta."
 _MISSING_CHALLENGE = "Ese reto no está en el catálogo."
 
@@ -747,7 +748,7 @@ def _activity(value: object) -> str:
 
 
 def _output(value: object) -> str:
-    text = _block(value, "La salida esperada", 4000, required=True)
+    text = _block(value, "La salida esperada", _OUTPUT_LIMIT, required=True)
     if not text.endswith("\n"):
         text += "\n"
     return text
