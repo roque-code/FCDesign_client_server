@@ -1167,6 +1167,18 @@
   white-space: pre-wrap;
 }
 
+.challenge-pseudo-source {
+  margin-top: 0.9rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+
+.challenge-pseudo-source.challenge-pseudo-alone {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .build-left > .build-cases {
   flex: 1 1 auto;
   align-content: start;

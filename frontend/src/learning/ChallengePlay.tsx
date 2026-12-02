@@ -106,10 +106,10 @@ function messageOf(error: unknown, fallback: string): string {
 const NARROW_QUERY = "(max-width: 980px)"
 const PANELS_KEY = "traza.challenge-panels"
 
-type ChallengePanels = { guide: boolean; prompt: boolean; cases: boolean }
+type ChallengePanels = { guide: boolean; prompt: boolean; pseudo: boolean; cases: boolean }
 
 function readChallengePanels(): ChallengePanels {
-  const open: ChallengePanels = { guide: true, prompt: true, cases: true }
+  const open: ChallengePanels = { guide: true, prompt: true, pseudo: true, cases: true }
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(PANELS_KEY) ?? localStorage.getItem("traza.build-panels") ?? "null")
     if (!saved || typeof saved !== "object") return open
@@ -117,6 +117,7 @@ function readChallengePanels(): ChallengePanels {
     return {
       guide: value.guide !== false && value.mentor !== false,
       prompt: value.prompt !== false && value.brief !== false,
+      pseudo: value.pseudo !== false,
       cases: value.cases !== false,
     }
   } catch {
@@ -862,13 +863,6 @@ export function ChallengePlay({
     }
   }
 
-  const clampGuideWidth = (value: number) =>
-    clampIn(value, frameRef.current, 1200, 200, 300 + (panels.prompt ? promptWidth : 0), "width")
-  const clampPromptWidth = (value: number) =>
-    clampIn(value, frameRef.current, 1200, 220, 300 + (panels.guide ? guideWidth : 0), "width")
-  const clampGuideSplit = (value: number) => clampIn(value, leftRef.current, 640, 120, 110, "height")
-  const clampResults = (value: number) => clampIn(value, centerRef.current, 640, 72, 260, "height")
-
   const timer =
     attempt.status === "open" && left != null ? (
       <p className={left <= 30 ? "timer timer-low" : "timer"} aria-live="polite">
@@ -979,8 +973,12 @@ export function ChallengePlay({
   )
 
   const history = session.history ?? []
+  const studentBuild = attempt.draft ?? attempt.solution ?? null
+  const languageSide = current === "lenguaje" && !finished && !timedOut && studentBuild != null
   const showGuide = narrow || panels.guide
-  const showPromptPanel = narrow || panels.prompt
+  const showPrompt = narrow || panels.prompt
+  const showPseudo = languageSide && (narrow || panels.pseudo)
+  const showPromptPanel = showPrompt || showPseudo
   const showCases = showCanvas && !finished && !timedOut && (narrow || panels.cases)
   const leftOpen = showGuide || showCases
   const rightOpen = showPromptPanel
@@ -997,6 +995,12 @@ export function ChallengePlay({
   const canStop =
     Boolean(labRun?.id) &&
     ["running", "paused", "waiting_input", "starting"].includes(labRun?.status ?? "")
+  const clampGuideWidth = (value: number) =>
+    clampIn(value, frameRef.current, 1200, 200, 300 + (rightOpen ? promptWidth : 0), "width")
+  const clampPromptWidth = (value: number) =>
+    clampIn(value, frameRef.current, 1200, 220, 300 + (panels.guide ? guideWidth : 0), "width")
+  const clampGuideSplit = (value: number) => clampIn(value, leftRef.current, 640, 120, 110, "height")
+  const clampResults = (value: number) => clampIn(value, centerRef.current, 640, 72, 260, "height")
   const columns = [
     leftOpen ? `${guideWidth}px 10px` : "",
     "minmax(0, 1fr)",
@@ -1004,12 +1008,11 @@ export function ChallengePlay({
   ]
     .filter(Boolean)
     .join(" ")
-  const studentBuild = attempt.draft ?? attempt.solution ?? null
-  const languageSide = current === "lenguaje" && !finished && !timedOut && studentBuild != null
   const toggles: [keyof ChallengePanels, string][] = [
     ["guide", t("stages")],
-    ["prompt", languageSide ? t("pseudocode") : t("promptKicker")],
+    ["prompt", t("promptKicker")],
   ]
+  if (languageSide) toggles.push(["pseudo", t("pseudocode")])
   if (building) toggles.push(["cases", t("casesWord")])
 
   const casesPanel =
@@ -1631,10 +1634,14 @@ export function ChallengePlay({
           <aside className="build-right challenge-right enunciado" ref={rightRef}>
             {languageSide && studentBuild ? (
               <section className="enunciado build-brief challenge-prompt challenge-pseudo">
-                <div className="enunciado-body">
-                  <p className="note">{t("languageTranscribeNote")}</p>
-                  <SolutionCard solution={studentBuild} title={challenge.title} preferSource />
-                </div>
+                {showPrompt ? promptBody : null}
+                {showPseudo ? (
+                  <div className={`enunciado-body challenge-pseudo-source${showPrompt ? "" : " challenge-pseudo-alone"}`}>
+                    <p className="enunciado-kicker">{t("pseudocode")}</p>
+                    <p className="note">{t("languageTranscribeNote")}</p>
+                    <SolutionCard solution={studentBuild} title={challenge.title} preferSource />
+                  </div>
+                ) : null}
                 {timer}
               </section>
             ) : (
