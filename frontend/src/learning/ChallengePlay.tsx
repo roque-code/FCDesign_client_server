@@ -244,10 +244,16 @@ export function ChallengePlay({
   const diagramRef = useRef(diagramSource)
   const workspaceRef = useRef(workspace)
   const modeRef = useRef(mode)
+  const langIdRef = useRef(langId)
+  const langSourceRef = useRef(langSource)
+  const buildDirtyRef = useRef(false)
+  const langDirtyRef = useRef(false)
   codeRef.current = code
   diagramRef.current = diagramSource
   workspaceRef.current = workspace
   modeRef.current = mode
+  langIdRef.current = langId
+  langSourceRef.current = langSource
   const attemptClock = session?.attempt.seconds_left ?? null
   const attemptStatus = session?.attempt.status ?? ""
   const attemptId = session?.attempt.id ?? ""
@@ -303,14 +309,21 @@ export function ChallengePlay({
         if (result.attempt.status === "open" && result.attempt.focus) enterFullscreen()
         setSession(result)
         if (result.attempt.cases?.length) setCases(result.attempt.cases)
-        const saved = result.attempt.language
+        const graded = result.attempt.language
+        const draftLang = result.attempt.language_draft
+        const saved =
+          draftLang && (FOREIGN_LANGUAGES as readonly string[]).includes(draftLang.language)
+            ? draftLang
+            : graded
         if (saved && (FOREIGN_LANGUAGES as readonly string[]).includes(saved.language)) {
           const language = saved.language as ForeignLanguage
           setLangId(language)
           setLangSource(saved.source)
           setLangDrafts((current) => ({ ...current, [language]: saved.source }))
-          setGrade(saved.percent)
-          if (saved.cases?.length) setLangCases(saved.cases)
+        }
+        if (graded) {
+          setGrade(graded.percent)
+          if (graded.cases?.length) setLangCases(graded.cases)
         }
         const items = result.challenge.task.items ?? []
         if (result.challenge.activity_type === "order") setOrder(items.map((item) => item.id))
@@ -458,6 +471,13 @@ export function ChallengePlay({
 
   function markDirty() {
     if (!openAttempt || attemptFinished || attemptTimedOut) return
+    buildDirtyRef.current = true
+    setAutoState("dirty")
+  }
+
+  function markLangDirty() {
+    if (!openAttempt || attemptFinished || attemptTimedOut) return
+    langDirtyRef.current = true
     setAutoState("dirty")
   }
 
@@ -468,20 +488,41 @@ export function ChallengePlay({
     }
     const current = session
     if (!current || current.attempt.status !== "open") return
-    const available = current.challenge.task.tools?.length ? current.challenge.task.tools : ["bloques"]
-    const tool = (modeRef.current && available.includes(modeRef.current) ? modeRef.current : available[0]) ?? "codigo"
-    const source = tool === "diagrama" ? diagramRef.current : codeRef.current
-    const body =
-      tool === "bloques"
-        ? { tool, workspace: workspaceRef.current ?? {} }
-        : { tool, source, workspace: workspaceRef.current ?? {} }
-    if (tool === "bloques" && !workspaceRef.current) return
-    if (tool !== "bloques" && source.trim() === "") return
+    const saves: Promise<unknown>[] = []
+    if (buildDirtyRef.current) {
+      const available = current.challenge.task.tools?.length ? current.challenge.task.tools : ["bloques"]
+      const tool = (modeRef.current && available.includes(modeRef.current) ? modeRef.current : available[0]) ?? "codigo"
+      const source = tool === "diagrama" ? diagramRef.current : codeRef.current
+      const body =
+        tool === "bloques"
+          ? { tool, workspace: workspaceRef.current ?? {} }
+          : { tool, source, workspace: workspaceRef.current ?? {} }
+      const canBuild =
+        tool === "bloques" ? Boolean(workspaceRef.current) : source.trim() !== ""
+      if (canBuild) {
+        buildDirtyRef.current = false
+        saves.push(api.saveBuild(current.attempt.id, body, keepalive))
+      }
+    }
+    if (langDirtyRef.current && langSourceRef.current.trim() !== "") {
+      langDirtyRef.current = false
+      saves.push(
+        api.saveLanguageDraft(
+          current.attempt.id,
+          { language: langIdRef.current, source: langSourceRef.current },
+          keepalive,
+        ),
+      )
+    }
+    if (saves.length === 0) return
     setAutoState("saving")
-    void api
-      .saveBuild(current.attempt.id, body, keepalive)
+    void Promise.all(saves)
       .then(() => setAutoState("saved"))
-      .catch(() => setAutoState("dirty"))
+      .catch(() => {
+        buildDirtyRef.current = true
+        langDirtyRef.current = true
+        setAutoState("dirty")
+      })
   }
 
   useEffect(() => {
@@ -491,7 +532,17 @@ export function ChallengePlay({
     return () => {
       if (saveTimer.current != null) window.clearTimeout(saveTimer.current)
     }
-  }, [autoState, code, diagramSource, workspace, mode, session?.attempt.id, session?.attempt.status])
+  }, [
+    autoState,
+    code,
+    diagramSource,
+    workspace,
+    mode,
+    langId,
+    langSource,
+    session?.attempt.id,
+    session?.attempt.status,
+  ])
 
   useEffect(() => {
     const onHide = () => flushSave(true)
@@ -1482,11 +1533,14 @@ export function ChallengePlay({
                     value={langId}
                     onChange={(event) => {
                       const next = event.target.value as ForeignLanguage
+                      langDirtyRef.current = true
+                      flushSave()
                       setLangDrafts((current) => ({ ...current, [langId]: langSource }))
                       setLangId(next)
                       setLangSource(langDrafts[next] ?? LANGUAGE_STARTERS[next])
                       setLangCases(null)
                       setGrade(null)
+                      markLangDirty()
                     }}
                   >
                     {FOREIGN_LANGUAGES.map((item) => (
@@ -1504,6 +1558,7 @@ export function ChallengePlay({
                     onChange={(next) => {
                       setLangSource(next)
                       setLangDrafts((current) => ({ ...current, [langId]: next }))
+                      markLangDirty()
                     }}
                     pasteBlocked={pasteBlocked}
                     label={t("languagePaste")}

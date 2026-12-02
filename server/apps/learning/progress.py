@@ -345,8 +345,29 @@ def check_attempt(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
 _LANGUAGES = frozenset({"python", "javascript", "typescript", "java", "c", "cpp", "csharp"})
 
 
+def save_language_draft(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
+    """Guarda el código de un lenguaje sin calificar ni gastar ejecuciones."""
+    attempt = _open_attempt(user, attempt_id)
+    if attempt.challenge.activity_type != Challenge.BUILD:
+        raise DomainError("Este reto no se guarda así.")
+    if _next(attempt) not in ("construir", "comprobar", "lenguaje", "explicar"):
+        raise DomainError("Todavía no puedes guardar el programa.", code="conflict", status_code=409)
+    language = data.get("language")
+    source = data.get("source")
+    if not isinstance(language, str) or language not in _LANGUAGES:
+        raise DomainError("Ese lenguaje no está en la lista.")
+    if not isinstance(source, str):
+        raise DomainError("Falta el código del lenguaje.")
+    if len(source.encode("utf-8")) > 256 * 1024:
+        raise DomainError("El código es demasiado grande.")
+    _remember(attempt, "lenguaje_borrador", {"language": language, "source": source})
+    return _bundle(attempt)
+
+
 def submit_language(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
     """Comprueba el código de un lenguaje con los casos del reto de construir."""
+    if data.get("draft") is True:
+        return save_language_draft(user, attempt_id, data)
     attempt = _open_attempt(user, attempt_id)
     if attempt.challenge.activity_type != Challenge.BUILD:
         raise DomainError("Este reto no se comprueba con un lenguaje.")
@@ -358,6 +379,7 @@ def submit_language(user, attempt_id, data: dict[str, Any]) -> dict[str, object]
         raise DomainError("Falta el código del lenguaje.")
     if len(source) > 256 * 1024:
         raise DomainError("El código es demasiado grande.")
+    _remember(attempt, "lenguaje_borrador", {"language": language, "source": source})
     cases = list(attempt.challenge.test_cases.order_by("position"))
     if not cases:
         _remember(
@@ -928,6 +950,9 @@ def _state(attempt: ChallengeAttempt) -> dict[str, object]:
     language = _language_public(attempt)
     if language is not None:
         state["language"] = language
+    language_draft = _language_draft(attempt)
+    if language_draft is not None:
+        state["language_draft"] = language_draft
     return state
 
 
@@ -1310,6 +1335,23 @@ def _language_matches(attempt: ChallengeAttempt) -> bool:
         and _accepts_language_output(outputs[index], case.expected_output, case.inputs)
         for index, case in enumerate(cases)
     )
+
+
+def _language_draft(attempt: ChallengeAttempt) -> dict[str, object] | None:
+    """Último código de lenguaje guardado sin calificar, para no perder el avance."""
+    if attempt.status != ChallengeAttempt.OPEN:
+        return None
+    saved = _latest(attempt, "lenguaje_borrador")
+    if not isinstance(saved, dict):
+        return None
+    answer = saved.get("answer")
+    if not isinstance(answer, dict):
+        return None
+    language = answer.get("language")
+    source = answer.get("source")
+    if not isinstance(language, str) or language not in _LANGUAGES or not isinstance(source, str):
+        return None
+    return {"language": language, "source": source}
 
 
 def _language_public(attempt: ChallengeAttempt) -> dict[str, object] | None:

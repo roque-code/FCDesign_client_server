@@ -1161,6 +1161,37 @@ def test_el_lenguaje_califica_los_casos_y_frena_el_cierre(client):
     assert closed["attempt"]["solution"]["language"]["source"] == 'print("hola")\n'
 
 
+def test_el_borrador_de_lenguaje_se_guarda_sin_calificar(client):
+    register(client, email="borrador-lenguaje@ejemplo.test", display_name="Borrador Lenguaje")
+    _finish_until(client, "Presentar un saludo")
+    started = _start(client, "Presentar un saludo")
+    attempt_id = started["attempt"]["id"]
+    _stage(client, attempt_id, "comprender", {"ack": True})
+    _stage(client, attempt_id, "razonar", {"text": "<-"})
+    checked = client.post(
+        f"/api/v1/learning/attempts/{attempt_id}/check/",
+        {"workspace": SALUDO},
+        format="json",
+    )
+    assert checked.status_code == 200, checked.content
+    draft = client.post(
+        f"/api/v1/learning/attempts/{attempt_id}/language/",
+        {"draft": True, "language": "java", "source": "public class A { }\n"},
+        format="json",
+    )
+    assert draft.status_code == 200, draft.content
+    body = draft.json()["attempt"]
+    assert body["language"] is None or body.get("language") is None
+    assert body["language_draft"] == {
+        "language": "java",
+        "source": "public class A { }\n",
+    }
+    assert body["next_stage"] == "lenguaje"
+    resumed = _start(client, "Presentar un saludo")
+    assert resumed["attempt"]["language_draft"]["source"] == "public class A { }\n"
+    assert resumed["attempt"]["language_draft"]["language"] == "java"
+
+
 def test_un_reto_sin_casos_se_entrega_sin_comparar_la_salida(client):
     teacher = APIClient()
     register(

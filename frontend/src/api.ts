@@ -704,6 +704,7 @@ export type LabAttempt = {
   solution?: LabSolution | null
   draft?: LabSolution | null
   language?: LabLanguage | null
+  language_draft?: { language: string; source: string } | null
   time_limit_seconds: number | null
   seconds_left: number | null
   elapsed_seconds: number | null
@@ -1418,6 +1419,16 @@ export const api = {
     request<LabSession>(`/api/v1/learning/attempts/${attemptId}/language/`, {
       method: "POST",
       body: JSON.stringify(body),
+    }),
+  saveLanguageDraft: (
+    attemptId: string,
+    body: { language: string; source: string },
+    keepalive = false,
+  ) =>
+    request<LabSession>(`/api/v1/learning/attempts/${attemptId}/language/`, {
+      method: "POST",
+      body: JSON.stringify({ ...body, draft: true }),
+      keepalive,
     }),
   programs: () => request<{ results: LanguageProgram[] }>("/api/v1/languages/programs/"),
   program: (id: string) => request<LanguageProgram>(`/api/v1/languages/programs/${id}/`),
