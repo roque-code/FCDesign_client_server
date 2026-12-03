@@ -1013,10 +1013,9 @@ export function ChallengePlay({
     try {
       const payload = await localForeignInput(current, text)
       setLangWaiting(payload.status === "waiting")
-      setOutput((currentOut) => {
-        const chunk = `${payload.stdout}${payload.stderr}`
-        return chunk ? `${currentOut}${chunk}` : currentOut || payload.message || t("noOutput")
-      })
+      // El runtime devuelve toda la salida de la sesión (acumulada), no un trozo nuevo.
+      const chunk = `${payload.stdout}${payload.stderr}`
+      setOutput(chunk || payload.message || t("noOutput"))
       if (payload.status !== "waiting") {
         foreignSession.current = ""
         setLangActive(false)
