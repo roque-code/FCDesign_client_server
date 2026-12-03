@@ -53,7 +53,7 @@ import { PromptText } from "./PromptText"
 import { SolutionCard } from "./SolutionCard"
 import { formatClock, formatWhen, stagesFor, type StageName } from "./trace"
 
-const AUTOSAVE_MS = 3000
+const AUTOSAVE_MS = 1200
 const SYNTAX_ONLY = new Set<ForeignLanguage>(["python", "javascript", "typescript"])
 
 const ACTIVITY: Record<string, MessageKey> = {
@@ -247,14 +247,17 @@ export function ChallengePlay({
   const modeRef = useRef(mode)
   const langIdRef = useRef(langId)
   const langSourceRef = useRef(langSource)
+  const sessionRef = useRef(session)
   const buildDirtyRef = useRef(false)
   const langDirtyRef = useRef(false)
+  const flushSaveRef = useRef<(keepalive?: boolean) => void>(() => undefined)
   codeRef.current = code
   diagramRef.current = diagramSource
   workspaceRef.current = workspace
   modeRef.current = mode
   langIdRef.current = langId
   langSourceRef.current = langSource
+  sessionRef.current = session
   const attemptClock = session?.attempt.seconds_left ?? null
   const attemptStatus = session?.attempt.status ?? ""
   const attemptId = session?.attempt.id ?? ""
@@ -524,7 +527,7 @@ export function ChallengePlay({
       window.clearTimeout(saveTimer.current)
       saveTimer.current = null
     }
-    const current = session
+    const current = sessionRef.current
     if (!current || current.attempt.status !== "open") return
     const saves: Promise<unknown>[] = []
     if (buildDirtyRef.current) {
@@ -562,11 +565,12 @@ export function ChallengePlay({
         setAutoState("dirty")
       })
   }
+  flushSaveRef.current = flushSave
 
   useEffect(() => {
     if (autoState !== "dirty" || !session || session.attempt.status !== "open") return
     if (saveTimer.current != null) window.clearTimeout(saveTimer.current)
-    saveTimer.current = window.setTimeout(() => flushSave(), AUTOSAVE_MS)
+    saveTimer.current = window.setTimeout(() => flushSaveRef.current(), AUTOSAVE_MS)
     return () => {
       if (saveTimer.current != null) window.clearTimeout(saveTimer.current)
     }
@@ -583,11 +587,18 @@ export function ChallengePlay({
   ])
 
   useEffect(() => {
-    const onHide = () => flushSave(true)
-    window.addEventListener("pagehide", onHide)
+    const onUnload = () => flushSaveRef.current(true)
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") flushSaveRef.current(false)
+    }
+    window.addEventListener("pagehide", onUnload)
+    window.addEventListener("beforeunload", onUnload)
+    document.addEventListener("visibilitychange", onHidden)
     return () => {
-      window.removeEventListener("pagehide", onHide)
-      flushSave(true)
+      window.removeEventListener("pagehide", onUnload)
+      window.removeEventListener("beforeunload", onUnload)
+      document.removeEventListener("visibilitychange", onHidden)
+      flushSaveRef.current(true)
       streamRef.current?.close()
       const foreign = foreignSession.current
       foreignSession.current = ""
@@ -862,6 +873,7 @@ export function ChallengePlay({
 
   async function validateLanguageCode() {
     if (busy || langSource.trim() === "") return
+    flushSave()
     suspendFocusWatch()
     closeForeignSession()
     setBusy(true)
@@ -896,6 +908,7 @@ export function ChallengePlay({
 
   async function executeLanguageCode() {
     if (busy || langSource.trim() === "" || !canExecuteToday(account)) return
+    flushSave()
     // Suspender ANTES de pantalla completa / javac: si no, el blur cuenta como salida.
     suspendFocusWatch()
     setBusy(true)
@@ -1647,6 +1660,15 @@ export function ChallengePlay({
                   >
                     {t("prove")}
                   </button>
+                  <span className="build-save-state" aria-live="polite">
+                    {autoState === "saving"
+                      ? t("saving")
+                      : autoState === "saved"
+                        ? t("saved")
+                        : autoState === "dirty"
+                          ? t("programUnsaved")
+                          : null}
+                  </span>
                 </div>
                 {note && current === "lenguaje" ? (
                   <p className={langCases?.some((item) => !item.passed) ? "error" : "note"}>{note}</p>

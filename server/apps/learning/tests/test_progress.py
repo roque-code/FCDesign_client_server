@@ -1192,6 +1192,115 @@ def test_el_borrador_de_lenguaje_se_guarda_sin_calificar(client):
     assert resumed["attempt"]["language_draft"]["language"] == "java"
 
 
+def test_borrador_de_lenguaje_sin_etapa_construir(client):
+    teacher = APIClient()
+    register(
+        teacher,
+        email="borrador-sin-build-profe@ejemplo.test",
+        display_name="Profe Borrador Sin Build",
+        role="teacher",
+    )
+    student = register(
+        client,
+        email="borrador-sin-build-alumno@ejemplo.test",
+        display_name="Alumno Borrador Sin Build",
+    )
+    student_id = student.json()["id"]
+    built = teacher.post(
+        "/api/v1/learning/authored/challenges/",
+        {
+            "title": "Solo lenguaje",
+            "prompt": "Escribe un programa en Java.",
+            "activity_type": "build",
+            "concept": "operator",
+            "question": "¿Qué imprime?",
+            "accepted": ["hola"],
+            "tools": ["codigo"],
+            "cases": [{"name": "Base", "inputs": [], "expected_output": "hola\n"}],
+            "stages": {
+                "comprender": True,
+                "razonar": False,
+                "construir": False,
+                "lenguaje": True,
+                "explicar": True,
+            },
+            "weights": {
+                "comprension": 15,
+                "diseno": 0,
+                "correccion": 0,
+                "lenguaje": 70,
+                "explicacion": 5,
+                "autonomia": 10,
+            },
+        },
+        format="json",
+    )
+    assert built.status_code == 201, built.content
+    challenge_id = built.json()["id"]
+    path = teacher.post(
+        "/api/v1/learning/authored/",
+        {"name": "Solo lenguaje", "description": ""},
+        format="json",
+    )
+    assert path.status_code == 201, path.content
+    path_id = path.json()["id"]
+    assert (
+        teacher.put(
+            f"/api/v1/learning/authored/{path_id}/challenges/",
+            {"challenge_ids": [challenge_id]},
+            format="json",
+        ).status_code
+        == 200
+    )
+    group = teacher.post("/api/v1/communities/", {"name": "Grupo solo lenguaje"}, format="json")
+    assert group.status_code == 201, group.content
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{group.json()['id']}/members/",
+            {"user_id": student_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    assert (
+        teacher.put(
+            f"/api/v1/learning/authored/{path_id}/assignments/",
+            {"community_ids": [group.json()["id"]], "student_ids": [student_id]},
+            format="json",
+        ).status_code
+        == 200
+    )
+    started = client.post(
+        f"/api/v1/learning/challenges/{challenge_id}/attempts/",
+        {"path_id": path_id},
+        format="json",
+    )
+    assert started.status_code == 200, started.content
+    attempt_id = started.json()["attempt"]["id"]
+    understood = _stage(client, attempt_id, "comprender", {"ack": True})
+    assert understood["attempt"]["next_stage"] == "lenguaje"
+    draft = client.post(
+        f"/api/v1/learning/attempts/{attempt_id}/language/",
+        {
+            "draft": True,
+            "language": "java",
+            "source": 'public class Programa {\n  public static void main(String[] args) {\n    System.out.println("hola");\n  }\n}\n',
+        },
+        format="json",
+    )
+    assert draft.status_code == 200, draft.content
+    assert draft.json()["attempt"]["language_draft"]["language"] == "java"
+    assert "System.out.println" in draft.json()["attempt"]["language_draft"]["source"]
+    resumed = client.post(
+        f"/api/v1/learning/challenges/{challenge_id}/attempts/",
+        {"path_id": path_id},
+        format="json",
+    )
+    assert resumed.status_code == 200, resumed.content
+    assert resumed.json()["attempt"]["id"] == attempt_id
+    assert "System.out.println" in resumed.json()["attempt"]["language_draft"]["source"]
+
+
 def test_un_reto_sin_casos_se_entrega_sin_comparar_la_salida(client):
     teacher = APIClient()
     register(
