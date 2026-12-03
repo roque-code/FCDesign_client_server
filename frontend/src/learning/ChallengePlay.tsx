@@ -30,6 +30,7 @@ import { Composer, type DiagramRequest } from "../compose/Composer"
 import { CodeEditor } from "../editor/CodeEditor"
 import { FocusNotice, useFocusWatch } from "../focus/FocusWatch"
 import { enterFullscreen, leaveFullscreen } from "../focus/watch"
+import { skipUnloadGuard } from "../shell/ReloadGuard"
 import { runLanguageCases } from "../foreign/cases"
 import { ForeignEditor } from "../foreign/ForeignEditor"
 import { FOREIGN_LANGUAGES, LANGUAGE_LABELS, LANGUAGE_STARTERS, type ForeignLanguage } from "../foreign/keywords"
@@ -285,13 +286,14 @@ export function ChallengePlay({
 
   function suspendFocusWatch() {
     focusSuspend.current = true
+    skipUnloadGuard(true)
     if (focusResumeTimer.current != null) {
       window.clearTimeout(focusResumeTimer.current)
       focusResumeTimer.current = null
     }
   }
 
-  /** Mientras Java pide datos (Leer), no contar blur: Enviar no debe verse como salida. */
+  /** Mientras el lenguaje pide datos (Leer), no contar blur: Enviar no debe verse como salida. */
   function holdFocusWatchWhileLanguageRuns() {
     suspendFocusWatch()
   }
@@ -304,6 +306,7 @@ export function ChallengePlay({
         return
       }
       focusSuspend.current = false
+      skipUnloadGuard(false)
       focusResumeTimer.current = null
     }
     focusResumeTimer.current = window.setTimeout(release, afterMs)
@@ -316,6 +319,7 @@ export function ChallengePlay({
   useEffect(
     () => () => {
       if (focusResumeTimer.current != null) window.clearTimeout(focusResumeTimer.current)
+      skipUnloadGuard(false)
       leaveFullscreen()
     },
     [],
@@ -1558,15 +1562,7 @@ export function ChallengePlay({
               </>
             ) : null}
             {!finished && !timedOut && current === "lenguaje" ? (
-              <form
-                className="stage-form"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  // Enter en el campo de entrada de Java no debe disparar Demostrar.
-                  if (langWaiting || langActive) return
-                  void proveLanguage()
-                }}
-              >
+              <div className="stage-form">
                 <h2>{t("languageStage")}</h2>
                 <p>
                   {specCases.length === 0
@@ -1643,7 +1639,12 @@ export function ChallengePlay({
                   >
                     {t("stop")}
                   </button>
-                  <button type="submit" className="primary" disabled={busy || langSource.trim() === ""}>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || langSource.trim() === ""}
+                    onClick={() => void proveLanguage()}
+                  >
                     {t("prove")}
                   </button>
                 </div>
@@ -1706,7 +1707,7 @@ export function ChallengePlay({
                   </ul>
                   </>
                 ) : null}
-              </form>
+              </div>
             ) : null}
             {!finished && !timedOut && current === "explicar" ? (
               <form

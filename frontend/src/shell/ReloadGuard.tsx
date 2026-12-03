@@ -3,6 +3,13 @@ import { useEffect, useRef, useState } from "react"
 import { useT } from "../i18n"
 import { inInstalledApp } from "../runtime"
 
+type TrazaWindow = Window & { __TRAZA_SKIP_UNLOAD__?: boolean }
+
+/** Evita el diálogo nativo «¿Quieres salir?» durante acciones propias (p. ej. Enviar a Java). */
+export function skipUnloadGuard(skip: boolean): void {
+  ;(window as TrazaWindow).__TRAZA_SKIP_UNLOAD__ = skip
+}
+
 /** F5, Ctrl+R o Cmd+R, con o sin Shift. */
 export function isReloadKey(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">): boolean {
   if (event.key === "F5") return true
@@ -29,6 +36,7 @@ export function ReloadGuard({ active }: { active: boolean }) {
     }
     function onLeave(event: BeforeUnloadEvent) {
       if (leaving.current) return
+      if ((window as TrazaWindow).__TRAZA_SKIP_UNLOAD__) return
       event.preventDefault()
       event.returnValue = ""
     }
