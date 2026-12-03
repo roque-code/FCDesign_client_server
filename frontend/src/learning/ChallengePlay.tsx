@@ -1235,9 +1235,11 @@ export function ChallengePlay({
               {specCases.map((item) => (
                 <li key={item.name}>
                   <strong>{item.name}</strong>
-                  <span>
-                    {item.inputs.length > 0 ? t("caseInputs", { values: item.inputs.join(", ") }) : t("noInputs")}
-                  </span>
+                  {item.inputs.length > 0 ? (
+                    <pre className="lab-output case-inputs">{item.inputs.join("\n")}</pre>
+                  ) : (
+                    <span>{t("noInputs")}</span>
+                  )}
                   <pre className="lab-output">{item.expected_output}</pre>
                 </li>
               ))}
@@ -1746,11 +1748,18 @@ export function ChallengePlay({
                           void sendLanguageInput(event)
                         }}
                         autoComplete="off"
+                        placeholder={t("emptyLineHint")}
                       />
                     </label>
-                    <button type="button" disabled={busy} onClick={(event) => void sendLanguageInput(event)}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      title={t("emptyLineHint")}
+                      onClick={(event) => void sendLanguageInput(event)}
+                    >
                       {t("send")}
                     </button>
+                    <p className="note">{t("emptyLineHint")}</p>
                   </div>
                 ) : null}
                 {grade != null ? (
@@ -1782,11 +1791,11 @@ export function ChallengePlay({
                     {specCases.map((item) => (
                       <li key={item.name}>
                         <strong>{item.name}</strong>
-                        <span>
-                          {item.inputs.length > 0
-                            ? t("caseInputs", { values: item.inputs.join(", ") })
-                            : t("noInputs")}
-                        </span>
+                        {item.inputs.length > 0 ? (
+                          <pre className="lab-output case-inputs">{item.inputs.join("\n")}</pre>
+                        ) : (
+                          <span>{t("noInputs")}</span>
+                        )}
                         <pre className="lab-output">{item.expected_output}</pre>
                       </li>
                     ))}

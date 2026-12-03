@@ -624,6 +624,28 @@ def test_el_docente_crea_y_edita_un_reto():
     assert [item["name"] for item in measured.json()["cases"]] == ["Caso 1", "Caso 2"]
     assert measured.json()["cases"][1]["inputs"] == ["0"]
     assert measured.json()["cases"][1]["expected_output"] == "0\n"
+    blank_name = teacher.post(
+        "/api/v1/learning/authored/challenges/",
+        {
+            "title": "Nombre en blanco",
+            "prompt": "Rechaza el nombre vacío y pide otro.",
+            "activity_type": "build",
+            "concept": "operator",
+            "question": "¿Qué se imprime ante un nombre vacío?",
+            "accepted": ["ERROR NOMBRE"],
+            "tools": ["codigo"],
+            "cases": [
+                {
+                    "inputs": ["1", "", "Ana"],
+                    "expected_output": "ERROR NOMBRE\nAna\nOK\n",
+                }
+            ],
+            "allowed_blocks": ["traza_definir", "traza_leer", "traza_escribir"],
+        },
+        format="json",
+    )
+    assert blank_name.status_code == 201, blank_name.content
+    assert blank_name.json()["cases"][0]["inputs"] == ["1", "", "Ana"]
     unknown = teacher.post(
         "/api/v1/learning/authored/challenges/",
         {

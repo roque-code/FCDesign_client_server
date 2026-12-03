@@ -42,6 +42,15 @@ function lines(value: string): string[] {
     .filter((item) => item.length > 0)
 }
 
+/** Entradas de un caso: conserva líneas en blanco (nombre/dirección rechazados). */
+function inputLines(value: string): string[] {
+  const normalized = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n")
+  if (normalized.trim() === "") return []
+  const rows = normalized.split("\n").map((item) => item.trim())
+  while (rows.length > 0 && rows[rows.length - 1] === "") rows.pop()
+  return rows
+}
+
 function messageOf(error: unknown): string {
   return error instanceof ApiError ? translatedMessage(error.message) : translatedMessage("No se pudo guardar el reto.")
 }
@@ -190,11 +199,11 @@ export function ChallengeForm({
               .filter((item) => item.text.length > 0),
       question: question.trim(),
       accepted: lines(accepted),
-      inputs: activity === "build" && gradeCases ? lines(cases[0]?.inputs ?? "") : lines(inputs),
+      inputs: activity === "build" && gradeCases ? inputLines(cases[0]?.inputs ?? "") : inputLines(inputs),
       expected_output: activity === "build" && gradeCases ? (cases[0]?.expected ?? "") : expected,
       cases:
         activity === "build" && gradeCases
-          ? cases.map((item) => ({ inputs: lines(item.inputs), expected_output: item.expected }))
+          ? cases.map((item) => ({ inputs: inputLines(item.inputs), expected_output: item.expected }))
           : [],
       tools: activity === "build" ? tools : [],
       source,
