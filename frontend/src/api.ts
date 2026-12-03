@@ -458,6 +458,7 @@ export type LabMemberPath = {
   description: string
   completed: number
   total: number
+  grade?: number
   challenges: LabPathChallenge[]
 }
 
@@ -651,6 +652,7 @@ export type LabPath = {
   id: string
   name: string
   description: string
+  grade?: number
   challenges: LabPathChallenge[]
 }
 

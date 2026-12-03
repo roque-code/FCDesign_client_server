@@ -23,11 +23,6 @@ function messageOf(error: unknown, fallback: string): string {
   return error instanceof ApiError ? translatedMessage(error.message) : fallback
 }
 
-function percent(completed: number, total: number): number {
-  if (total <= 0) return 0
-  return Math.min(100, Math.round((completed / total) * 100))
-}
-
 function hasSchedule(item: LabPathChallenge): boolean {
   return item.opens_at != null || item.closes_at != null
 }
@@ -78,11 +73,17 @@ function ChallengeRow({
   )
 }
 
-function progressOf(path: LabPath): { done: number; total: number } {
-  return {
-    done: path.challenges.filter((item) => item.state === "completed").length,
-    total: path.challenges.length,
-  }
+function progressOf(path: LabPath): { done: number; total: number; grade: number } {
+  const total = path.challenges.length
+  const done = path.challenges.filter((item) => item.state === "completed").length
+  const grade =
+    path.grade ??
+    (total === 0
+      ? 0
+      : Math.round(
+          path.challenges.reduce((sum, item) => sum + (item.score ?? 0), 0) / total,
+        ))
+  return { done, total, grade }
 }
 
 export function PathHome({
@@ -117,8 +118,7 @@ export function PathHome({
   const path = paths?.find((item) => item.id === pathId) ?? null
 
   if (path) {
-    const { done, total } = progressOf(path)
-    const ratio = percent(done, total)
+    const { done, total, grade } = progressOf(path)
     return (
       <>
         <section className="enunciado path-intro">
@@ -129,8 +129,12 @@ export function PathHome({
           </div>
           <div className="roster-heading-side">
             <p className="path-count">
-              <strong>{total === 0 ? "—" : `${ratio}%`}</strong>
-              <span>{total === 0 ? t("noChallengesWord") : t("progressCount", { done, total })}</span>
+              <strong>{total === 0 ? "—" : `${grade}%`}</strong>
+              <span>
+                {total === 0
+                  ? t("noChallengesWord")
+                  : `${t("gradeAverage", { grade })} · ${t("progressCount", { done, total })}`}
+              </span>
             </p>
             <button type="button" onClick={() => setPathId(null)}>
               {t("backToRoutes")}
@@ -146,10 +150,10 @@ export function PathHome({
                 role="meter"
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={ratio}
+                aria-valuenow={grade}
                 aria-label={t("progressLabel", { name: path.name })}
               >
-                <span style={{ width: `${ratio}%` }} />
+                <span style={{ width: `${grade}%` }} />
               </div>
             </div>
           ) : (
@@ -212,20 +216,23 @@ export function PathHome({
         {error ? <p className="error">{error}</p> : null}
         {paths && paths.length === 0 ? <p className="roster-empty">{t("noAssigned")}</p> : null}
         {paths?.map((item) => {
-          const { done, total } = progressOf(item)
-          const ratio = percent(done, total)
+          const { done, total, grade } = progressOf(item)
           return (
             <button key={item.id} type="button" className="route-card" onClick={() => setPathId(item.id)}>
               <span className="route-card-copy">
                 <strong>{item.name}</strong>
                 {item.description ? <span>{item.description}</span> : null}
                 <span className="roster-meter" aria-hidden="true">
-                  <span style={{ width: `${ratio}%` }} />
+                  <span style={{ width: `${grade}%` }} />
                 </span>
-                <span className="roster-meta">{total === 0 ? t("noChallengesShort") : t("challengesOf", { done, total })}</span>
+                <span className="roster-meta">
+                  {total === 0
+                    ? t("noChallengesShort")
+                    : `${t("gradeAverage", { grade })} · ${t("challengesOf", { done, total })}`}
+                </span>
               </span>
               <span className="roster-score">
-                <strong>{total === 0 ? "—" : `${ratio}%`}</strong>
+                <strong>{total === 0 ? "—" : `${grade}%`}</strong>
                 <span>{t("seeChallenges")}</span>
               </span>
             </button>

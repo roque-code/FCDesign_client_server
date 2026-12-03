@@ -12,7 +12,7 @@ from django.utils import timezone
 from apps.accounts.models import Profile
 from apps.classroom.models import Community
 from apps.learning.models import Challenge, ChallengeAttempt, LearningPath, PathEntry
-from apps.learning.progress import _path_scope, visible_paths
+from apps.learning.progress import _challenge_scores, _path_scope, visible_paths
 from apps.learning.roster import _communities_of, _member_ids, _require_teacher
 from config.errors import DomainError
 
@@ -162,22 +162,19 @@ def _solved(user_ids: list[int], challenge_ids: list, path: LearningPath) -> set
 def _scores(
     user_ids: list[int], challenge_ids: list, path: LearningPath
 ) -> dict[tuple[int, object], int]:
+    """Nota por alumno y reto: en curso, completada o abandonada (la obtenida hasta ahora)."""
     found: dict[tuple[int, object], int] = {}
     if not user_ids or not challenge_ids:
         return found
-    rows = (
-        ChallengeAttempt.objects.filter(
-            user_id__in=user_ids,
-            challenge_id__in=challenge_ids,
-            status=ChallengeAttempt.COMPLETED,
-        )
-        .filter(_path_scope(path))
-        .order_by("-finished_at", "-started_at")
-    )
-    for row in rows:
-        if row.score is None:
-            continue
-        found.setdefault((row.user_id, row.challenge_id), row.score)
+    allowed = set(challenge_ids)
+    for user_id in user_ids:
+        scoped = ChallengeAttempt.objects.filter(
+            user_id=user_id,
+            challenge_id__in=allowed,
+        ).filter(_path_scope(path))
+        for challenge_id, score in _challenge_scores(scoped).items():
+            if challenge_id in allowed:
+                found[(user_id, challenge_id)] = score
     return found
 
 

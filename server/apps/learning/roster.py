@@ -20,6 +20,7 @@ from apps.learning.progress import (
     _focus_of,
     _language_for_solution,
     _next,
+    _path_grade,
     _path_scope,
     _public_challenge,
     _sequence,
@@ -232,6 +233,7 @@ def _scored_path(member, path) -> dict[str, object]:
         "description": payload["description"],
         "completed": done,
         "total": len(challenges),
+        "grade": payload.get("grade", _path_grade(challenges)),
         "challenges": challenges,
     }
 

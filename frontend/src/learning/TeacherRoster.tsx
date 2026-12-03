@@ -275,7 +275,7 @@ export function TeacherRoster() {
 
   if (opened) {
     const path = opened.detail.paths.find((item) => item.id === opened.routeId) ?? null
-    const done = path ? percent(path.completed, path.total) : 0
+    const grade = path?.grade ?? (path ? percent(path.completed, path.total) : 0)
     return (
       <>
         <section className="enunciado path-intro">
@@ -292,8 +292,12 @@ export function TeacherRoster() {
           <div className="roster-heading-side">
             {path ? (
               <p className="path-count">
-                <strong>{done}%</strong>
-                <span>{path.total === 0 ? t("noChallengesWord") : t("progressCount", { done: path.completed, total: path.total })}</span>
+                <strong>{path.total === 0 ? "—" : `${grade}%`}</strong>
+                <span>
+                  {path.total === 0
+                    ? t("noChallengesWord")
+                    : `${t("gradeAverage", { grade })} · ${t("progressCount", { done: path.completed, total: path.total })}`}
+                </span>
               </p>
             ) : null}
             <button
@@ -320,10 +324,10 @@ export function TeacherRoster() {
                 role="meter"
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={done}
-                aria-label={t("pathProgress")}
+                aria-valuenow={grade}
+                aria-label={t("progressLabel", { name: path.name })}
               >
-                <span style={{ width: `${done}%` }} />
+                <span style={{ width: `${grade}%` }} />
               </div>
             </div>
           ) : null}

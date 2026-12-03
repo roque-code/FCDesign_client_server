@@ -133,6 +133,7 @@ def path_payload(user, path: LearningPath | None = None) -> dict[str, object]:
         "id": str(chosen.id),
         "name": chosen.name,
         "description": chosen.description,
+        "grade": _path_grade(rows),
         "challenges": rows,
     }
 
@@ -197,6 +198,21 @@ def _challenge_scores(attempts) -> dict[object, int]:
         else:
             scores[key] = abandoned_scores[key]
     return scores
+
+
+def _path_grade(challenges: list) -> int:
+    """Promedio 0–100 de las notas de la ruta (sin nota cuenta como 0)."""
+    if not challenges:
+        return 0
+    total = len(challenges)
+    earned = 0
+    for item in challenges:
+        if not isinstance(item, dict):
+            continue
+        score = item.get("score")
+        if isinstance(score, int):
+            earned += max(0, min(score, 100))
+    return (earned + total // 2) // total
 
 
 def challenge_payload(user, challenge_id) -> dict[str, object]:

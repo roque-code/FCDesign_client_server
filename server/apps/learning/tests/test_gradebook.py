@@ -170,6 +170,62 @@ def test_la_libreta_tiene_una_fila_por_alumno_y_la_nota_del_intento():
     ]
 
 
+def test_la_libreta_incluye_nota_de_intento_abierto():
+    teacher = _teacher("libreta-abierto-profe@ejemplo.test", "Profe Abierto")
+    student = APIClient()
+    created = register(student, email="libreta-abierto@ejemplo.test", display_name="Ana Abierto")
+    student_id = created.json()["id"]
+    challenge = Challenge.objects.filter(is_published=True, unit__path__owner__isnull=True).first()
+    assert challenge is not None
+    created_path = teacher.post(
+        "/api/v1/learning/authored/",
+        {"name": "Libreta abierta", "description": ""},
+        format="json",
+    )
+    assert created_path.status_code == 201, created_path.content
+    path_id = created_path.json()["id"]
+    assert (
+        teacher.put(
+            f"/api/v1/learning/authored/{path_id}/challenges/",
+            {"challenge_ids": [str(challenge.id)]},
+            format="json",
+        ).status_code
+        == 200
+    )
+    group = teacher.post("/api/v1/communities/", {"name": "Grupo abierto CSV"}, format="json")
+    assert group.status_code == 201, group.content
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{group.json()['id']}/members/",
+            {"user_id": student_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    assert (
+        teacher.put(
+            f"/api/v1/learning/authored/{path_id}/assignments/",
+            {"community_ids": [group.json()["id"]], "student_ids": []},
+            format="json",
+        ).status_code
+        == 200
+    )
+    ChallengeAttempt.objects.create(
+        user_id=student_id,
+        challenge=challenge,
+        path_id=path_id,
+        status=ChallengeAttempt.OPEN,
+        score=81,
+        summary="Puntuación 81. Comprensión 5, lenguaje 66, autonomía 10.",
+    )
+    downloaded = teacher.get(f"/api/v1/learning/roster/{path_id}/progress/")
+    assert downloaded.status_code == 200, downloaded.content
+    rows = list(csv.reader(io.StringIO(downloaded.content.decode("utf-8").lstrip("\ufeff"))))
+    assert rows[1][0] == "Ana Abierto"
+    assert rows[1][3] == "81"
+    assert rows[1][4] == "81"
+
+
 def test_la_libreta_de_una_comunidad_no_mezcla_alumnos():
     teacher = _teacher("comunidad-profe@ejemplo.test", "Profe Comunidad")
     ana = APIClient()
