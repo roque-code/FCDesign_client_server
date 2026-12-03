@@ -296,8 +296,8 @@ export function ChallengePlay({
     }
   }
 
-  /** Mientras el lenguaje pide datos (Leer), no contar blur: Enviar no debe verse como salida. */
-  function holdFocusWatchWhileLanguageRuns() {
+  /** Mientras el reto pide datos (Leer) en pseudocódigo o lenguaje, no contar blur ni avisar salida. */
+  function holdFocusWatchWhileRun() {
     suspendFocusWatch()
   }
 
@@ -679,6 +679,7 @@ export function ChallengePlay({
   }
 
   async function validateCode() {
+    flushSave()
     setBusy(true)
     setError("")
     setCases(null)
@@ -709,11 +710,13 @@ export function ChallengePlay({
           : await api.controlLab(labRun.id, "stop"),
       )
       streamRef.current?.close()
+      streamRef.current = null
     } catch (caught) {
       setError(messageOf(caught, t("labRunError")))
     } finally {
       setBusy(false)
       setPlaying(false)
+      resumeFocusWatch()
     }
   }
 
@@ -762,7 +765,13 @@ export function ChallengePlay({
           rememberRun(result)
         })
       }
-      if (["completed", "error", "cancelled", "timeout"].includes(data.status)) sourceStream.close()
+      if (["completed", "error", "cancelled", "timeout"].includes(data.status)) {
+        if (streamRef.current === sourceStream) streamRef.current = null
+        sourceStream.close()
+        resumeFocusWatch()
+      } else if (data.status === "waiting_input") {
+        holdFocusWatchWhileRun()
+      }
     }
     for (const name of ["paused", "output", "input_requested", "finished", "error", "cancelled"]) {
       sourceStream.addEventListener(name, apply)
@@ -771,11 +780,15 @@ export function ChallengePlay({
 
   async function executeCode() {
     if (busy || playing || !canExecuteToday(account)) return
+    flushSave()
+    suspendFocusWatch()
+    if (watched) enterFullscreen()
     setBusy(true)
     setPlaying(true)
     setError("")
     setCases(null)
     setNote("")
+    let keepHold = false
     try {
       const canvas = await canvasWorkspace()
       if (!canvas) {
@@ -798,30 +811,40 @@ export function ChallengePlay({
             ? await localControlLab(result.id, "continue")
             : await api.controlLab(result.id, "continue"),
         )
+        keepHold = true
       } else if (result.id) {
         openRunStream(result.id)
+        keepHold = ["running", "paused", "waiting_input", "starting"].includes(result.status)
+      } else {
+        keepHold = result.status === "waiting_input"
       }
     } catch (caught) {
       setError(messageOf(caught, t("labRunError")))
     } finally {
       setBusy(false)
       setPlaying(false)
+      if (keepHold || streamRef.current) holdFocusWatchWhileRun()
+      else resumeFocusWatch()
     }
   }
 
-  async function sendRunInput(event: FormEvent) {
-    event.preventDefault()
+  async function sendRunInput(event?: { preventDefault(): void; stopPropagation(): void }) {
+    event?.preventDefault()
+    event?.stopPropagation()
     if (!labRun?.id || busy) return
+    suspendFocusWatch()
     setBusy(true)
     try {
-      rememberRun(
-        inInstalledApp()
-          ? await localInputLab(labRun.id, runInput)
-          : await api.inputLab(labRun.id, runInput),
-      )
+      const result = inInstalledApp()
+        ? await localInputLab(labRun.id, runInput)
+        : await api.inputLab(labRun.id, runInput)
+      rememberRun(result)
       setRunInput("")
+      if (["completed", "error", "cancelled", "timeout"].includes(result.status)) resumeFocusWatch()
+      else holdFocusWatchWhileRun()
     } catch (caught) {
       setError(messageOf(caught, t("labRunError")))
+      resumeFocusWatch()
     } finally {
       setBusy(false)
     }
@@ -945,7 +968,7 @@ export function ChallengePlay({
     } finally {
       setBusy(false)
       // Si el programa sigue pidiendo datos, NO reanudar: el Enviar no debe contar salida.
-      if (foreignSession.current) holdFocusWatchWhileLanguageRuns()
+      if (foreignSession.current) holdFocusWatchWhileRun()
       else resumeFocusWatch()
     }
   }
@@ -981,7 +1004,7 @@ export function ChallengePlay({
       setError(messageOf(caught, t("foreignFailed")))
     } finally {
       setBusy(false)
-      if (foreignSession.current) holdFocusWatchWhileLanguageRuns()
+      if (foreignSession.current) holdFocusWatchWhileRun()
       else resumeFocusWatch()
     }
   }
@@ -1420,7 +1443,7 @@ export function ChallengePlay({
                     <div className="build-console">
                       <pre className="lab-output">{output || labRun?.output || t("noOutput")}</pre>
                       {labRun?.status === "waiting_input" && labRun.pending_input ? (
-                        <form className="lab-input" onSubmit={(event) => void sendRunInput(event)}>
+                        <div className="lab-input">
                           <label>
                             {t("readNamed", {
                               name: labRun.pending_input.name,
@@ -1429,13 +1452,19 @@ export function ChallengePlay({
                             <input
                               value={runInput}
                               onChange={(event) => setRunInput(event.target.value)}
+                              onKeyDown={(event) => {
+                                if (event.key !== "Enter") return
+                                event.preventDefault()
+                                event.stopPropagation()
+                                void sendRunInput(event)
+                              }}
                               autoComplete="off"
                             />
                           </label>
-                          <button type="submit" disabled={busy}>
+                          <button type="button" disabled={busy} onClick={() => void sendRunInput()}>
                             {t("send")}
                           </button>
-                        </form>
+                        </div>
                       ) : null}
                     </div>
                   ) : null}
