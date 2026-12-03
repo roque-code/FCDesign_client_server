@@ -112,10 +112,14 @@ function CaseResults({
   rows,
   passedLabel,
   failedLabel,
+  expectedLabel,
+  yoursLabel,
 }: {
   rows: LabCase[]
   passedLabel: string
   failedLabel: string
+  expectedLabel?: string
+  yoursLabel?: string
 }) {
   return (
     <ul className="case-list">
@@ -123,6 +127,13 @@ function CaseResults({
         <li key={`${item.name}-${index}`} className={item.passed ? "case-pass" : "case-fail"}>
           <strong>{item.passed ? passedLabel : failedLabel}</strong>
           <span> · {item.name}</span>
+          {!item.passed && item.expected != null && item.expected !== "" ? (
+            <>
+              {expectedLabel ? <span className="case-output-label">{expectedLabel}</span> : null}
+              <pre className="lab-output">{item.expected}</pre>
+              {yoursLabel ? <span className="case-output-label">{yoursLabel}</span> : null}
+            </>
+          ) : null}
           <pre className="lab-output">{item.output || "—"}</pre>
         </li>
       ))}
@@ -1757,7 +1768,13 @@ export function ChallengePlay({
                   </p>
                 ) : null}
                 {langCases && langCases.length > 0 ? (
-                  <CaseResults rows={langCases} passedLabel={t("passed")} failedLabel={t("mismatch")} />
+                  <CaseResults
+                    rows={langCases}
+                    passedLabel={t("passed")}
+                    failedLabel={t("mismatch")}
+                    expectedLabel={t("expectedOutput")}
+                    yoursLabel={t("yourOutput")}
+                  />
                 ) : null}
                 {specCases.length > 0 ? (
                   <>

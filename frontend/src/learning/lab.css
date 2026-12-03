@@ -867,6 +867,13 @@
   color: #b42318;
 }
 
+.case-list .case-output-label {
+  display: block;
+  margin-top: 0.45rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
 .stage-form label,
 .order-row {
   display: grid;

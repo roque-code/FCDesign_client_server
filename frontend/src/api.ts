@@ -727,7 +727,13 @@ export type LabAttemptRecord = {
   summary: string
 }
 
-export type LabCase = { name: string; kind: string; passed: boolean; output: string }
+export type LabCase = {
+  name: string
+  kind: string
+  passed: boolean
+  output: string
+  expected?: string
+}
 
 export type LabSession = {
   challenge: LabChallenge

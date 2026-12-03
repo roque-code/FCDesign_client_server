@@ -456,7 +456,15 @@ def submit_language(user, attempt_id, data: dict[str, Any]) -> dict[str, object]
         ok = _accepts_language_output(output, case.expected_output, case.inputs)
         if ok:
             matched += 1
-        rows.append({"name": case.name, "kind": case.kind, "passed": ok, "output": output})
+        rows.append(
+            {
+                "name": case.name,
+                "kind": case.kind,
+                "passed": ok,
+                "output": output,
+                "expected": case.expected_output,
+            }
+        )
     passed = len(cases) > 0 and matched == len(cases)
     percent = 0 if not cases else (100 * matched) // len(cases)
     _remember(
@@ -1364,9 +1372,16 @@ def _every_case_passed(cases: list[dict[str, object]]) -> bool:
     return len(cases) > 0 and all(item.get("passed") is True for item in cases)
 
 
+def _same_output(left: str, right: str) -> bool:
+    """Compara salidas; el salto final de línea no debe tumbar un caso correcto."""
+    if left == right:
+        return True
+    return left.rstrip("\n") == right.rstrip("\n")
+
+
 def _accepts_language_output(output: str, expected: str, inputs: object) -> bool:
     """El intérprete repite cada Leer. Un lenguaje real no tiene que repetirlo."""
-    if output == expected:
+    if _same_output(output, expected):
         return True
     if not isinstance(inputs, list) or not inputs:
         return False
@@ -1377,7 +1392,7 @@ def _accepts_language_output(output: str, expected: str, inputs: object) -> bool
             pending.pop(0)
             continue
         kept.append(line)
-    return output == "".join(kept)
+    return _same_output(output, "".join(kept))
 
 
 def _language_matches(attempt: ChallengeAttempt) -> bool:
@@ -1471,6 +1486,7 @@ def _language_public(attempt: ChallengeAttempt) -> dict[str, object] | None:
                     "kind": case.kind,
                     "passed": _accepts_language_output(output, case.expected_output, case.inputs),
                     "output": output,
+                    "expected": case.expected_output,
                 }
             )
     if rows:
@@ -1522,8 +1538,11 @@ def _execute_language(language: str, source: str, cases) -> list[str]:
         message = result.get("message") if isinstance(result.get("message"), str) else ""
         if result.get("status") == "ok":
             outputs.append(stdout)
+        elif stdout.strip():
+            # Si ya escribió (p. ej. ERROR META) y luego falló al leer, calificar con esa salida.
+            outputs.append(stdout)
         else:
-            outputs.append(stderr or stdout or message or "No se pudo ejecutar.")
+            outputs.append(stderr or message or "No se pudo ejecutar.")
     return outputs
 
 

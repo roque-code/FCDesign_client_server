@@ -16,7 +16,9 @@ export async function runLanguageCases(
     const stdout = ran.stdout ?? ""
     const stderr = ran.stderr ?? ""
     const message = ran.message ?? ""
-    outputs.push(ran.status === "ok" ? stdout : stderr || stdout || message)
+    if (ran.status === "ok") outputs.push(stdout)
+    else if (stdout.trim()) outputs.push(stdout)
+    else outputs.push(stderr || message || stdout)
   }
   return outputs
 }
