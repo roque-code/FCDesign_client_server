@@ -366,3 +366,61 @@ def test_el_docente_ve_el_borrador_de_lenguaje_tras_autoentrega():
     assert body["solution"]["language"]["draft"] is True
     assert body["language"]["draft"] is True
     assert "System.out.println" in body["language"]["source"]
+
+
+def test_el_docente_ve_el_pseudocodigo_autoguardado_sin_probar():
+    teacher = _teacher("profe-pseudo-borrador@ejemplo.test", "Profe Pseudo Borrador")
+    student = APIClient()
+    created = register(student, email="pseudo-borrador@ejemplo.test", display_name="Pseudo Borrador")
+    student_id = created.json()["id"]
+    community = teacher.post("/api/v1/communities/", {"name": "Grupo pseudo borrador"}, format="json")
+    assert community.status_code == 201, community.content
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{community.json()['id']}/members/",
+            {"user_id": student_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    challenge = Challenge.objects.get(title="Presentar un saludo", is_published=True)
+    user = get_user_model().objects.get(pk=student_id)
+    attempt = ChallengeAttempt.objects.create(
+        user=user,
+        challenge=challenge,
+        status=ChallengeAttempt.ABANDONED,
+        score=25,
+        summary="Se entregó automáticamente al salir de la plataforma.",
+        finished_at=timezone.now(),
+        focus={"auto_submitted": True, "exits": 3, "limit": 3},
+    )
+    WorkspaceSnapshot.objects.create(
+        attempt=attempt,
+        schema_version=2,
+        blockly_json={"stage": "comprender", "answer": {"ack": True}, "mark": 1},
+    )
+    WorkspaceSnapshot.objects.create(
+        attempt=attempt,
+        schema_version=2,
+        blockly_json={"stage": "razonar", "answer": {"text": "<-"}, "mark": 2},
+    )
+    source = 'Algoritmo Laboratorio\nEscribir "avance parcial";\nFinAlgoritmo\n'
+    WorkspaceSnapshot.objects.create(
+        attempt=attempt,
+        schema_version=1,
+        blockly_json={},
+        pseudocode=source,
+    )
+    WorkspaceSnapshot.objects.create(
+        attempt=attempt,
+        schema_version=2,
+        blockly_json={"stage": "borrador", "answer": {"tool": "codigo"}, "mark": 3},
+    )
+    work = teacher.get(f"/api/v1/learning/roster/{student_id}/challenges/{challenge.id}/")
+    assert work.status_code == 200, work.content
+    body = work.json()["attempt"]
+    assert body["status"] == "abandoned"
+    assert body["solution"]["tool"] == "codigo"
+    assert body["solution"]["draft"] is True
+    assert "avance parcial" in body["solution"]["source"]
+    assert body["source"] == source or "avance parcial" in body["source"]

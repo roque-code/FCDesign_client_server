@@ -1041,6 +1041,14 @@ def _draft(attempt: ChallengeAttempt) -> dict[str, object] | None:
     return _build_snapshot(attempt)
 
 
+def _build_passed(attempt: ChallengeAttempt) -> bool:
+    saved = _latest(attempt, "comprobar")
+    if not isinstance(saved, dict):
+        return False
+    answer = saved.get("answer")
+    return isinstance(answer, dict) and answer.get("passed") is True
+
+
 def _build_snapshot(attempt: ChallengeAttempt) -> dict[str, object] | None:
     if attempt.challenge.activity_type != Challenge.BUILD:
         return None
@@ -1070,11 +1078,14 @@ def _build_snapshot(attempt: ChallengeAttempt) -> dict[str, object] | None:
             chosen = _chosen_tool(answer)
             if chosen is not None:
                 tool = chosen
-    payload: dict[str, object] = {"tool": tool, "source": snap.pseudocode}
+    payload: dict[str, object] = {"tool": tool, "source": snap.pseudocode or ""}
     if tool == "bloques" or (not snap.pseudocode and snap.blockly_json):
         payload["blocks"] = snap.blockly_json
         if tool != "bloques" and not snap.pseudocode:
             payload["tool"] = "bloques"
+    # Sin Probar exitoso: es borrador autoguardado; igual se muestra en la revisión.
+    if not _build_passed(attempt):
+        payload["draft"] = True
     if language is not None:
         payload["language"] = language
     return payload

@@ -250,7 +250,7 @@ export function ChallengePlay({
   const sessionRef = useRef(session)
   const buildDirtyRef = useRef(false)
   const langDirtyRef = useRef(false)
-  const flushSaveRef = useRef<(keepalive?: boolean) => void>(() => undefined)
+  const flushSaveRef = useRef<(keepalive?: boolean, force?: boolean) => Promise<void>>(async () => undefined)
   codeRef.current = code
   diagramRef.current = diagramSource
   workspaceRef.current = workspace
@@ -271,8 +271,14 @@ export function ChallengePlay({
   function sendFocus(event: FocusEvent, reason?: string) {
     if (!attemptId || focusSuspend.current) return
     const id = attemptId
-    void api.focusAttempt(id, event, reason).then(
-      (result) => {
+    void (async () => {
+      // Guardar borrador ANTES de registrar la salida: si es la última, el intento se cierra
+      // y ya no se puede autoguardar el código escrito.
+      if (event === "leave") {
+        await flushSaveRef.current(false, true)
+      }
+      try {
+        const result = await api.focusAttempt(id, event, reason)
         if (result.attempt.status !== "open") {
           apply(result)
           return
@@ -282,9 +288,10 @@ export function ChallengePlay({
             ? { ...current, attempt: { ...current.attempt, focus: result.attempt.focus } }
             : current,
         )
-      },
-      () => undefined,
-    )
+      } catch {
+        // La vigilancia no debe tumbar el editor si falla la red.
+      }
+    })()
   }
 
   function suspendFocusWatch() {
@@ -522,15 +529,19 @@ export function ChallengePlay({
     setAutoState("dirty")
   }
 
-  function flushSave(keepalive = false) {
+  function flushSave(keepalive = false, force = false): Promise<void> {
     if (saveTimer.current != null) {
       window.clearTimeout(saveTimer.current)
       saveTimer.current = null
     }
     const current = sessionRef.current
-    if (!current || current.attempt.status !== "open") return
+    if (!current || current.attempt.status !== "open") return Promise.resolve()
     const saves: Promise<unknown>[] = []
-    if (buildDirtyRef.current) {
+    const blankPseudo = (text: string) => {
+      const compact = text.replace(/\s+/g, " ").trim()
+      return !compact || /^Algoritmo\s+\S+\s+FinAlgoritmo$/i.test(compact)
+    }
+    if (force || buildDirtyRef.current) {
       const available = current.challenge.task.tools?.length ? current.challenge.task.tools : ["bloques"]
       const tool = (modeRef.current && available.includes(modeRef.current) ? modeRef.current : available[0]) ?? "codigo"
       const source = tool === "diagrama" ? diagramRef.current : codeRef.current
@@ -540,12 +551,15 @@ export function ChallengePlay({
           : { tool, source, workspace: workspaceRef.current ?? {} }
       const canBuild =
         tool === "bloques" ? Boolean(workspaceRef.current) : source.trim() !== ""
-      if (canBuild) {
+      // En salida forzada no reenviar la plantilla vacía si el alumno no tocó construir.
+      const skipBlank =
+        force && !buildDirtyRef.current && tool !== "bloques" && blankPseudo(source)
+      if (canBuild && !skipBlank) {
         buildDirtyRef.current = false
         saves.push(api.saveBuild(current.attempt.id, body, keepalive))
       }
     }
-    if (langDirtyRef.current && langSourceRef.current.trim() !== "") {
+    if ((force || langDirtyRef.current) && langSourceRef.current.trim() !== "") {
       langDirtyRef.current = false
       saves.push(
         api.saveLanguageDraft(
@@ -555,10 +569,12 @@ export function ChallengePlay({
         ),
       )
     }
-    if (saves.length === 0) return
+    if (saves.length === 0) return Promise.resolve()
     setAutoState("saving")
-    void Promise.all(saves)
-      .then(() => setAutoState("saved"))
+    return Promise.all(saves)
+      .then(() => {
+        setAutoState("saved")
+      })
       .catch(() => {
         buildDirtyRef.current = true
         langDirtyRef.current = true

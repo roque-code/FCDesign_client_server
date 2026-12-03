@@ -688,6 +688,7 @@ export type LabSolution = {
   tool: "codigo" | "diagrama" | "bloques"
   source: string
   blocks?: object
+  draft?: boolean
   language?: LabLanguage
 }
 

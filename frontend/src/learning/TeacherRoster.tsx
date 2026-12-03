@@ -108,27 +108,34 @@ function StudentWork({
         </div>
       ) : null}
       {!finished && attempt ? (
-        <article className="result-card">
-          <p className="enunciado-kicker">{timedOut && !attempt.focus?.auto_submitted ? t("timeWord") : t("resultWord")}</p>
-          <h2>
-            {attempt.focus?.auto_submitted
-              ? t("focusAutoTitle")
-              : timedOut
-                ? t("timeUp")
-                : t("attemptOpen")}
-          </h2>
-          <FocusSummary report={attempt.focus} />
-          {attempt.score != null ? <p className="result-score">{attempt.score}</p> : null}
-          {attempt.next_stage && attempt.next_stage !== "cerrado" && STAGE[attempt.next_stage] ? (
-            <p>{t("reachedStage", { stage: t(STAGE[attempt.next_stage]) })}</p>
+        <div className="result-layout">
+          <article className="result-card">
+            <p className="enunciado-kicker">{timedOut && !attempt.focus?.auto_submitted ? t("timeWord") : t("resultWord")}</p>
+            <h2>
+              {attempt.focus?.auto_submitted
+                ? t("focusAutoTitle")
+                : timedOut
+                  ? t("timeUp")
+                  : t("attemptOpen")}
+            </h2>
+            <FocusSummary report={attempt.focus} />
+            {attempt.score != null ? <p className="result-score">{attempt.score}</p> : null}
+            {attempt.next_stage && attempt.next_stage !== "cerrado" && STAGE[attempt.next_stage] ? (
+              <p>{t("reachedStage", { stage: t(STAGE[attempt.next_stage]) })}</p>
+            ) : null}
+            {attempt.summary ? <p>{attempt.summary}</p> : null}
+            {timedOut && attempt.elapsed_seconds != null ? <p>{t("usedTime", { time: formatClock(attempt.elapsed_seconds) })}</p> : null}
+            {timedOut && attempt.finished_at ? <p>{formatWhen(attempt.finished_at, locale)}</p> : null}
+          </article>
+          {attempt.solution ? (
+            <SolutionCard solution={attempt.solution} title={challenge.title} kicker="studentBuild" />
+          ) : attempt.language || attempt.source ? null : timedOut ? (
+            <article className="answer-card">
+              <p className="enunciado-kicker">{t("studentBuild")}</p>
+              <p className="note">{t("noDraftCode")}</p>
+            </article>
           ) : null}
-          {attempt.summary ? <p>{attempt.summary}</p> : null}
-          {timedOut && attempt.elapsed_seconds != null ? <p>{t("usedTime", { time: formatClock(attempt.elapsed_seconds) })}</p> : null}
-          {timedOut && attempt.finished_at ? <p>{formatWhen(attempt.finished_at, locale)}</p> : null}
-        </article>
-      ) : null}
-      {!finished && attempt?.solution ? (
-        <SolutionCard solution={attempt.solution} title={challenge.title} kicker="studentBuild" />
+        </div>
       ) : null}
       {attempt && attempt.answer.length > 0 ? (
         <section className="review-block">
@@ -161,7 +168,7 @@ function StudentWork({
           <pre className="lab-code">{attempt.language.source}</pre>
         </section>
       ) : null}
-      {attempt && attempt.source && !attempt.solution ? (
+      {attempt && attempt.source.trim() !== "" && !attempt.solution ? (
         <section className="review-block">
           <h2>{t("studentCode")}</h2>
           <pre className="lab-code">{spellText(locale, attempt.source)}</pre>

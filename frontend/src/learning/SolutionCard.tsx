@@ -41,16 +41,32 @@ export function SolutionCard({
   const blankSource = isBlankPseudocode(solution.source)
   const hasSource = Boolean(solution.source?.trim()) && !blankSource
   const hasLanguage = Boolean(solution.language?.source?.trim())
-  const showCode = hasSource && (preferSource || solution.tool === "codigo" || (solution.tool === "bloques" && !solution.blocks))
   const blockState = solution.blocks
-  const showBlocks = solution.tool === "bloques" && blockState != null && !(preferSource && hasSource)
-  const showDiagram = solution.tool === "diagrama" && hasSource && !(preferSource && hasSource)
+  const hasBlocks = solution.tool === "bloques" && blockState != null && Object.keys(blockState as object).length > 0
+  // Sin Probar: el borrador autoguardado se muestra como texto aunque la herramienta sea diagrama.
+  const showCode =
+    hasSource &&
+    (preferSource ||
+      solution.draft === true ||
+      solution.tool === "codigo" ||
+      (solution.tool === "bloques" && !hasBlocks))
+  const showBlocks = hasBlocks && !(preferSource && hasSource)
+  const showDiagram = solution.tool === "diagrama" && hasSource && !(preferSource && hasSource) && solution.draft !== true
   const showToolHeading = showCode || showBlocks || showDiagram
-  if (!showToolHeading && !hasLanguage) return null
+  if (!showToolHeading && !hasLanguage) {
+    if (!solution.draft) return null
+    return (
+      <article className="answer-card">
+        <p className="enunciado-kicker">{t(kicker)}</p>
+        <p className="note">{t("noDraftCode")}</p>
+      </article>
+    )
+  }
   return (
     <article className="answer-card">
       <p className="enunciado-kicker">{t(kicker)}</p>
       {showToolHeading ? <h2>{preferSource && hasSource ? t("pseudocode") : label}</h2> : null}
+      {showToolHeading && solution.draft ? <p className="note">{t("buildDraftSaved")}</p> : null}
       {showBlocks && blockState ? (
         <div className="answer-stage">
           <BlockWorkspace
