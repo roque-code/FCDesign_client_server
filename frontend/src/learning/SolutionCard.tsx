@@ -13,6 +13,13 @@ const TOOL_LABEL: Record<string, MessageKey> = {
   bloques: "blocksTool",
 }
 
+/** Starter vacío o solo plantilla, sin trabajo real del alumno. */
+function isBlankPseudocode(source: string | undefined): boolean {
+  const text = (source ?? "").replace(/\s+/g, " ").trim()
+  if (!text) return true
+  return /^Algoritmo\s+\S+\s+FinAlgoritmo$/i.test(text)
+}
+
 export function SolutionCard({
   solution,
   title,
@@ -31,17 +38,19 @@ export function SolutionCard({
     () => ({ name: title, source: solution.source, semicolons: true, token: 1 }),
     [title, solution.source],
   )
-  const hasSource = Boolean(solution.source?.trim())
-  const showCode = preferSource
-    ? hasSource
-    : solution.tool === "codigo" || (solution.tool === "bloques" && !solution.blocks)
+  const blankSource = isBlankPseudocode(solution.source)
+  const hasSource = Boolean(solution.source?.trim()) && !blankSource
+  const hasLanguage = Boolean(solution.language?.source?.trim())
+  const showCode = hasSource && (preferSource || solution.tool === "codigo" || (solution.tool === "bloques" && !solution.blocks))
   const blockState = solution.blocks
   const showBlocks = solution.tool === "bloques" && blockState != null && !(preferSource && hasSource)
-  const showDiagram = solution.tool === "diagrama" && !(preferSource && hasSource)
+  const showDiagram = solution.tool === "diagrama" && hasSource && !(preferSource && hasSource)
+  const showToolHeading = showCode || showBlocks || showDiagram
+  if (!showToolHeading && !hasLanguage) return null
   return (
     <article className="answer-card">
       <p className="enunciado-kicker">{t(kicker)}</p>
-      <h2>{preferSource && hasSource ? t("pseudocode") : label}</h2>
+      {showToolHeading ? <h2>{preferSource && hasSource ? t("pseudocode") : label}</h2> : null}
       {showBlocks && blockState ? (
         <div className="answer-stage">
           <BlockWorkspace
@@ -66,10 +75,14 @@ export function SolutionCard({
         </div>
       ) : null}
       {showCode ? <pre className="lab-code">{spellText(locale, solution.source)}</pre> : null}
-      {solution.language ? (
+      {solution.language && hasLanguage ? (
         <>
           <h2>{LANGUAGE_LABELS[solution.language.language as ForeignLanguage] ?? solution.language.language}</h2>
-          <p>{t("languageGrade", { percent: solution.language.percent })}</p>
+          {solution.language.draft ? (
+            <p className="note">{t("languageDraftSaved")}</p>
+          ) : (
+            <p>{t("languageGrade", { percent: solution.language.percent })}</p>
+          )}
           <pre className="lab-code">{solution.language.source}</pre>
         </>
       ) : null}

@@ -1477,24 +1477,27 @@ export function ChallengePlay({
             <div className="stage-panel challenge-stage-panel">
 
             {timedOut ? (
-              <article className="result-card">
-                <p className="enunciado-kicker">{t(attempt.focus?.auto_submitted ? "resultWord" : "timeWord")}</p>
-                <h2>
-                  {attempt.focus?.auto_submitted
-                    ? t("focusAutoSubmitted", { count: attempt.focus.exits })
-                    : t("timeUp")}
-                </h2>
-                {attempt.elapsed_seconds != null ? (
-                  <p>{t("usedTime", { time: formatClock(attempt.elapsed_seconds) })}</p>
-                ) : null}
-                {attempt.finished_at ? <p>{formatWhen(attempt.finished_at, locale)}</p> : null}
-                {attempt.score != null ? <p className="result-score">{attempt.score}</p> : null}
-                {attempt.summary ? <p>{attempt.summary}</p> : null}
-                <p>{t("savedAgain")}</p>
-                <button type="button" className="primary" onClick={onDone}>
-                  {t("backToRoute")}
-                </button>
-              </article>
+              <div className="result-layout">
+                <article className="result-card">
+                  <p className="enunciado-kicker">{t(attempt.focus?.auto_submitted ? "resultWord" : "timeWord")}</p>
+                  <h2>
+                    {attempt.focus?.auto_submitted
+                      ? t("focusAutoSubmitted", { count: attempt.focus.exits })
+                      : t("timeUp")}
+                  </h2>
+                  {attempt.elapsed_seconds != null ? (
+                    <p>{t("usedTime", { time: formatClock(attempt.elapsed_seconds) })}</p>
+                  ) : null}
+                  {attempt.finished_at ? <p>{formatWhen(attempt.finished_at, locale)}</p> : null}
+                  {attempt.score != null ? <p className="result-score">{attempt.score}</p> : null}
+                  {attempt.summary ? <p>{attempt.summary}</p> : null}
+                  <p>{t("savedAgain")}</p>
+                  <button type="button" className="primary" onClick={onDone}>
+                    {t("backToRoute")}
+                  </button>
+                </article>
+                {attempt.solution ? <SolutionCard solution={attempt.solution} title={challenge.title} /> : null}
+              </div>
             ) : null}
             {finished ? (
               <div className="result-layout">

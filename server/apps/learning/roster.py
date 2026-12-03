@@ -18,7 +18,7 @@ from apps.learning.models import (
 )
 from apps.learning.progress import (
     _focus_of,
-    _language_public,
+    _language_for_solution,
     _next,
     _path_scope,
     _public_challenge,
@@ -219,13 +219,10 @@ def _community_choices(teacher) -> list[dict[str, object]]:
     return choices
 
 
-def _scored_path(member, path, scores: dict[str, int | None]) -> dict[str, object]:
+def _scored_path(member, path) -> dict[str, object]:
     payload = path_payload(member, path)
     challenges = payload["challenges"]
     assert isinstance(challenges, list)
-    for item in challenges:
-        assert isinstance(item, dict)
-        item["score"] = scores.get(str(item["id"]))
     done = sum(
         1 for item in challenges if isinstance(item, dict) and item.get("state") == "completed"
     )
@@ -246,15 +243,7 @@ def member_progress(teacher, user_id: int) -> dict[str, object]:
     member = get_user_model().objects.select_related("profile").get(pk=user_id)
     paths: list[dict[str, object]] = []
     for path in visible_paths(member):
-        scores: dict[str, int | None] = {}
-        attempts = (
-            ChallengeAttempt.objects.filter(user=member)
-            .filter(_path_scope(path))
-            .order_by("-started_at")
-        )
-        for attempt in attempts:
-            scores.setdefault(str(attempt.challenge_id), attempt.score)
-        paths.append(_scored_path(member, path, scores))
+        paths.append(_scored_path(member, path))
     mastery = [
         {"concept": row.concept.name, "level": row.level}
         for row in ConceptMastery.objects.filter(user=member)
@@ -374,7 +363,7 @@ def _attempt_work(challenge: Challenge, attempt: ChallengeAttempt) -> dict[str, 
     solution = _solution(attempt, only_completed=False)
     if solution is not None:
         payload["solution"] = solution
-    language = _language_public(attempt)
+    language = _language_for_solution(attempt)
     if language is not None:
         payload["language"] = language
     return payload

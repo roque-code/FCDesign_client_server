@@ -88,6 +88,7 @@ def path_payload(user, path: LearningPath | None = None) -> dict[str, object]:
     in_progress = set(
         scoped.filter(status=ChallengeAttempt.OPEN).values_list("challenge_id", flat=True)
     )
+    scores = _challenge_scores(scoped)
     now = timezone.now()
     rows: list[dict[str, object]] = []
     previous_linked_done = True
@@ -125,6 +126,7 @@ def path_payload(user, path: LearningPath | None = None) -> dict[str, object]:
                 "attempt_count": closed_counts.get(challenge.id, 0),
                 "max_attempts": None if entry is None else entry.max_attempts,
                 "in_progress": challenge.id in in_progress,
+                "score": scores.get(challenge.id),
             }
         )
     return {
@@ -165,6 +167,36 @@ def visible_paths(user) -> list[LearningPath]:
         .distinct()
         .order_by("position", "name")
     )
+
+
+def _challenge_scores(attempts) -> dict[object, int]:
+    """Nota visible en el avance: en curso si hay, si no la mejor cerrada o abandonada."""
+    open_scores: dict[object, int] = {}
+    completed_scores: dict[object, int] = {}
+    abandoned_scores: dict[object, int] = {}
+    for attempt in attempts.only("challenge_id", "status", "score", "started_at").order_by(
+        "-started_at"
+    ):
+        if attempt.score is None:
+            continue
+        key = attempt.challenge_id
+        if attempt.status == ChallengeAttempt.OPEN:
+            open_scores.setdefault(key, attempt.score)
+        elif attempt.status == ChallengeAttempt.COMPLETED:
+            previous = completed_scores.get(key)
+            completed_scores[key] = attempt.score if previous is None else max(previous, attempt.score)
+        elif attempt.status == ChallengeAttempt.ABANDONED:
+            previous = abandoned_scores.get(key)
+            abandoned_scores[key] = attempt.score if previous is None else max(previous, attempt.score)
+    scores: dict[object, int] = {}
+    for key in set(open_scores) | set(completed_scores) | set(abandoned_scores):
+        if key in open_scores:
+            scores[key] = open_scores[key]
+        elif key in completed_scores:
+            scores[key] = completed_scores[key]
+        else:
+            scores[key] = abandoned_scores[key]
+    return scores
 
 
 def challenge_payload(user, challenge_id) -> dict[str, object]:
@@ -994,7 +1026,10 @@ def _solution(
     attempt: ChallengeAttempt, *, only_completed: bool = True
 ) -> dict[str, object] | None:
     """La forma en que el alumno construyó la respuesta, para mostrarla junto a la nota."""
-    if only_completed and attempt.status != ChallengeAttempt.COMPLETED:
+    if only_completed and attempt.status not in (
+        ChallengeAttempt.COMPLETED,
+        ChallengeAttempt.ABANDONED,
+    ):
         return None
     return _build_snapshot(attempt)
 
@@ -1009,11 +1044,17 @@ def _draft(attempt: ChallengeAttempt) -> dict[str, object] | None:
 def _build_snapshot(attempt: ChallengeAttempt) -> dict[str, object] | None:
     if attempt.challenge.activity_type != Challenge.BUILD:
         return None
+    language = _language_for_solution(attempt)
     snap = attempt.snapshots.filter(schema_version=1).order_by("-created_at").first()
-    if snap is None or not isinstance(snap.blockly_json, dict):
-        return None
-    if not snap.pseudocode and snap.blockly_json == {}:
-        return None
+    has_snap = (
+        snap is not None
+        and isinstance(snap.blockly_json, dict)
+        and (bool(snap.pseudocode) or snap.blockly_json != {})
+    )
+    if not has_snap:
+        if language is None:
+            return None
+        return {"tool": "codigo", "source": "", "language": language}
     tool = "codigo"
     saved = _latest(attempt, "comprobar")
     if isinstance(saved, dict):
@@ -1034,7 +1075,6 @@ def _build_snapshot(attempt: ChallengeAttempt) -> dict[str, object] | None:
         payload["blocks"] = snap.blockly_json
         if tool != "bloques" and not snap.pseudocode:
             payload["tool"] = "bloques"
-    language = _language_public(attempt)
     if language is not None:
         payload["language"] = language
     return payload
@@ -1337,10 +1377,8 @@ def _language_matches(attempt: ChallengeAttempt) -> bool:
     )
 
 
-def _language_draft(attempt: ChallengeAttempt) -> dict[str, object] | None:
-    """Último código de lenguaje guardado sin calificar, para no perder el avance."""
-    if attempt.status != ChallengeAttempt.OPEN:
-        return None
+def _language_draft_answer(attempt: ChallengeAttempt) -> dict[str, object] | None:
+    """Código de lenguaje guardado sin calificar (abierto o ya cerrado)."""
     saved = _latest(attempt, "lenguaje_borrador")
     if not isinstance(saved, dict):
         return None
@@ -1352,6 +1390,31 @@ def _language_draft(attempt: ChallengeAttempt) -> dict[str, object] | None:
     if not isinstance(language, str) or language not in _LANGUAGES or not isinstance(source, str):
         return None
     return {"language": language, "source": source}
+
+
+def _language_draft(attempt: ChallengeAttempt) -> dict[str, object] | None:
+    """Borrador de lenguaje del intento abierto, para recuperar el editor al volver."""
+    if attempt.status != ChallengeAttempt.OPEN:
+        return None
+    return _language_draft_answer(attempt)
+
+
+def _language_for_solution(attempt: ChallengeAttempt) -> dict[str, object] | None:
+    """Lenguaje calificado o, si no hubo Probar, el último borrador autoguardado."""
+    public = _language_public(attempt)
+    if public is not None:
+        return public
+    draft = _language_draft_answer(attempt)
+    if draft is None:
+        return None
+    return {
+        "language": draft["language"],
+        "source": draft["source"],
+        "percent": 0,
+        "passed": False,
+        "draft": True,
+        "cases": [],
+    }
 
 
 def _language_public(attempt: ChallengeAttempt) -> dict[str, object] | None:

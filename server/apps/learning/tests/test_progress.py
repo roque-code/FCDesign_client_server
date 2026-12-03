@@ -1416,6 +1416,27 @@ def test_la_ruta_marca_el_reto_que_tiene_un_intento_abierto(client) -> None:
     assert _rows(client)["Qué entra y qué sale"]["in_progress"] is False
 
 
+def test_la_ruta_muestra_la_nota_parcial_sin_completar(client) -> None:
+    register(client, email="nota-parcial@ejemplo.test", display_name="Nota Parcial")
+    started = _start(client, "Presentar un saludo")
+    attempt_id = started["attempt"]["id"]
+    understood = _stage(client, attempt_id, "comprender", {"ack": True})
+    assert understood["attempt"]["score"] == 25
+    row = _rows(client)["Presentar un saludo"]
+    assert row["state"] != "completed"
+    assert row["score"] == 25
+    assert row["in_progress"] is True
+    abandoned = ChallengeAttempt.objects.get(pk=attempt_id)
+    abandoned.status = ChallengeAttempt.ABANDONED
+    abandoned.score = 15
+    abandoned.summary = "Puntuación 15. Comprensión 5, diseño 0, corrección 0, lenguaje 0, explicación 0, autonomía 10."
+    abandoned.save(update_fields=["status", "score", "summary"])
+    closed_row = _rows(client)["Presentar un saludo"]
+    assert closed_row["in_progress"] is False
+    assert closed_row["state"] != "completed"
+    assert closed_row["score"] == 15
+
+
 def test_sin_explicar_se_entrega_sin_reflexion(client):
     teacher = APIClient()
     register(

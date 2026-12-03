@@ -680,6 +680,7 @@ export type LabLanguage = {
   source: string
   percent: number
   passed: boolean
+  draft?: boolean
   cases?: LabCase[]
 }
 

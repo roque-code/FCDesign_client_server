@@ -61,6 +61,9 @@ function ChallengeRow({
           ) : item.attempt_count > 0 ? (
             <span>{item.attempt_count === 1 ? t("attemptOne") : t("attemptMany", { count: item.attempt_count })}</span>
           ) : null}
+          {item.score != null ? (
+            <span>{item.state === "completed" ? t("scoreNote", { score: item.score }) : t("currentScore", { score: item.score })}</span>
+          ) : null}
         </p>
       </div>
       <button

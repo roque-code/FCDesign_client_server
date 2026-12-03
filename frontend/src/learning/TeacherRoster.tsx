@@ -153,7 +153,11 @@ function StudentWork({
       {attempt?.language && !attempt.solution?.language ? (
         <section className="review-block">
           <h2>{LANGUAGE_LABELS[attempt.language.language as ForeignLanguage] ?? attempt.language.language}</h2>
-          <p>{t("languageGrade", { percent: attempt.language.percent })}</p>
+          {attempt.language.draft ? (
+            <p className="note">{t("languageDraftSaved")}</p>
+          ) : (
+            <p>{t("languageGrade", { percent: attempt.language.percent })}</p>
+          )}
           <pre className="lab-code">{attempt.language.source}</pre>
         </section>
       ) : null}
@@ -360,7 +364,13 @@ export function TeacherRoster() {
                               {item.opens_at ? <span>{t("fromDate", { when: formatWhen(item.opens_at, locale) })}</span> : null}
                               {item.closes_at ? <span>{t("untilDate", { when: formatWhen(item.closes_at, locale) })}</span> : null}
                               {item.withdrawn ? <span className="roster-state roster-state-locked">{t("withdrawn")}</span> : null}
-                              {item.score != null ? <span>{t("scoreNote", { score: item.score })}</span> : null}
+                              {item.score != null ? (
+                                <span>
+                                  {item.state === "completed"
+                                    ? t("scoreNote", { score: item.score })
+                                    : t("currentScore", { score: item.score })}
+                                </span>
+                              ) : null}
                             </p>
                           </div>
                           <div className="roster-actions">

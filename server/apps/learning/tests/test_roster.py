@@ -307,3 +307,62 @@ def test_el_docente_ve_la_nota_y_el_lenguaje_si_el_reto_sigue_abierto():
     assert body["language"]["source"] == "print('hola')\n"
     assert body["language"]["percent"] == 100
     assert body["solution"]["language"]["source"] == "print('hola')\n"
+
+
+def test_el_docente_ve_el_borrador_de_lenguaje_tras_autoentrega():
+    teacher = _teacher("profe-borrador-salida@ejemplo.test", "Profe Borrador Salida")
+    student = APIClient()
+    created = register(student, email="borrador-salida@ejemplo.test", display_name="Borrador Salida")
+    student_id = created.json()["id"]
+    community = teacher.post("/api/v1/communities/", {"name": "Grupo borrador salida"}, format="json")
+    assert community.status_code == 201, community.content
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{community.json()['id']}/members/",
+            {"user_id": student_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    challenge = Challenge.objects.get(title="Presentar un saludo", is_published=True)
+    user = get_user_model().objects.get(pk=student_id)
+    attempt = ChallengeAttempt.objects.create(
+        user=user,
+        challenge=challenge,
+        status=ChallengeAttempt.ABANDONED,
+        score=15,
+        summary="Se entregó automáticamente al salir de la plataforma.",
+        finished_at=timezone.now(),
+        focus={"auto_submitted": True, "exits": 3, "limit": 3},
+    )
+    WorkspaceSnapshot.objects.create(
+        attempt=attempt,
+        schema_version=2,
+        blockly_json={"stage": "comprender", "answer": {"ack": True}, "mark": 1},
+    )
+    WorkspaceSnapshot.objects.create(
+        attempt=attempt,
+        schema_version=1,
+        pseudocode="Algoritmo Laboratorio\n\nFinAlgoritmo\n",
+    )
+    WorkspaceSnapshot.objects.create(
+        attempt=attempt,
+        schema_version=2,
+        blockly_json={
+            "stage": "lenguaje_borrador",
+            "mark": 2,
+            "answer": {
+                "language": "java",
+                "source": 'public class Programa {\n  public static void main(String[] args) {\n    System.out.println("hola");\n  }\n}\n',
+            },
+        },
+    )
+    work = teacher.get(f"/api/v1/learning/roster/{student_id}/challenges/{challenge.id}/")
+    assert work.status_code == 200, work.content
+    body = work.json()["attempt"]
+    assert body["status"] == "abandoned"
+    assert body["solution"]["language"]["language"] == "java"
+    assert "System.out.println" in body["solution"]["language"]["source"]
+    assert body["solution"]["language"]["draft"] is True
+    assert body["language"]["draft"] is True
+    assert "System.out.println" in body["language"]["source"]
