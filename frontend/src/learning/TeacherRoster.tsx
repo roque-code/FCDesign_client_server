@@ -216,6 +216,7 @@ export function TeacherRoster() {
   const [review, setReview] = useState<LabMemberWork | null>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [expandedRoutes, setExpandedRoutes] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     let cancelled = false
@@ -430,7 +431,14 @@ export function TeacherRoster() {
           {orderedCommunities && orderedCommunities.length > 0 ? (
             <div className="community-picker">
               {orderedCommunities.map((community) => (
-                <button key={community.id} type="button" onClick={() => setCommunityId(community.id)}>
+                <button
+                  key={community.id}
+                  type="button"
+                  onClick={() => {
+                    setCommunityId(community.id)
+                    setExpandedRoutes({})
+                  }}
+                >
                   <strong>{community.name}</strong>
                   <span>
                     {t(community.student_count === 1 ? "countStudent" : "countStudents", {
@@ -457,7 +465,13 @@ export function TeacherRoster() {
           <h2>{t("assignedPaths")}</h2>
         </div>
         <div className="roster-heading-side">
-          <button type="button" onClick={() => setCommunityId(null)}>
+          <button
+            type="button"
+            onClick={() => {
+              setCommunityId(null)
+              setExpandedRoutes({})
+            }}
+          >
             {t("backToCommunities")}
           </button>
           {visible ? (
@@ -482,13 +496,44 @@ export function TeacherRoster() {
           const completed = route.students.reduce((sum, student) => sum + student.completed, 0)
           const total = route.students.reduce((sum, student) => sum + student.total, 0)
           const done = percent(completed, total)
+          const expanded = expandedRoutes[route.id] === true
+          const studentsId = `roster-students-${route.id}`
           return (
-            <section key={route.id} className="roster-route">
+            <section key={route.id} className={expanded ? "roster-route" : "roster-route is-collapsed"}>
               <header>
-                <div>
-                  <h2>{route.name}</h2>
-                  {route.description ? <p>{route.description}</p> : null}
-                </div>
+                <button
+                  type="button"
+                  className="roster-route-toggle"
+                  aria-expanded={expanded}
+                  aria-controls={studentsId}
+                  title={expanded ? t("hidePanel", { name: route.name }) : t("showPanel", { name: route.name })}
+                  onClick={() =>
+                    setExpandedRoutes((current) => ({ ...current, [route.id]: !current[route.id] }))
+                  }
+                >
+                  <span className="roster-route-copy">
+                    <h2>{route.name}</h2>
+                    {route.description ? <p>{route.description}</p> : null}
+                    <span className="roster-route-progress">
+                      <span
+                        className="roster-meter"
+                        role="meter"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={done}
+                        aria-label={t("progressLabel", { name: route.name })}
+                      >
+                        <span style={{ width: `${done}%` }} />
+                      </span>
+                      <span className="roster-meta">
+                        {total === 0 ? t("emptyPath") : t("completedOf", { done: completed, total })}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="roster-route-chevron" aria-hidden="true">
+                    {expanded ? "▾" : "▸"}
+                  </span>
+                </button>
                 <div className="roster-download">
                   <button
                     type="button"
@@ -500,56 +545,55 @@ export function TeacherRoster() {
                   </button>
                   <p className="path-count">
                     <strong>{route.students.length}</strong>
-                    <span>{t(route.students.length === 1 ? "countStudent" : "countStudents", { count: route.students.length })}</span>
+                    <span>
+                      {t(route.students.length === 1 ? "countStudent" : "countStudents", {
+                        count: route.students.length,
+                      })}
+                    </span>
                   </p>
                 </div>
               </header>
-              <div className="roster-route-progress">
-                <div
-                  className="roster-meter"
-                  role="meter"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={done}
-                  aria-label={t("progressLabel", { name: route.name })}
-                >
-                  <span style={{ width: `${done}%` }} />
-                </div>
-                <p>{total === 0 ? t("emptyPath") : t("completedOf", { done: completed, total })}</p>
-              </div>
-              <ul className="roster-list">
-                {route.students.map((student) => {
-                  const studentDone = percent(student.completed, student.total)
-                  return (
-                    <li key={student.id}>
-                      <button type="button" onClick={() => void openPerson(student.id, route.id)} disabled={busy}>
-                        <span className="roster-avatar" aria-hidden="true">{initialOf(student.display_name, locale)}</span>
-                        <span className="roster-person">
-                          <strong>{student.display_name}</strong>
-                          {student.communities.length > 0 ? (
-                            <span className="roster-tags">
-                              {student.communities.map((community) => (
-                                <span key={community} className="roster-chip">{community}</span>
-                              ))}
+              {expanded ? (
+                <ul id={studentsId} className="roster-list">
+                  {route.students.map((student) => {
+                    const studentDone = percent(student.completed, student.total)
+                    return (
+                      <li key={student.id}>
+                        <button type="button" onClick={() => void openPerson(student.id, route.id)} disabled={busy}>
+                          <span className="roster-avatar" aria-hidden="true">
+                            {initialOf(student.display_name, locale)}
+                          </span>
+                          <span className="roster-person">
+                            <strong>{student.display_name}</strong>
+                            {student.communities.length > 0 ? (
+                              <span className="roster-tags">
+                                {student.communities.map((community) => (
+                                  <span key={community} className="roster-chip">
+                                    {community}
+                                  </span>
+                                ))}
+                              </span>
+                            ) : null}
+                            <span className="roster-meter" aria-hidden="true">
+                              <span style={{ width: `${studentDone}%` }} />
                             </span>
-                          ) : null}
-                          <span className="roster-meter" aria-hidden="true">
-                            <span style={{ width: `${studentDone}%` }} />
+                            <span className="roster-meta">
+                              {student.total === 0
+                                ? t("noChallengesShort")
+                                : t("progressCount", { done: student.completed, total: student.total })}
+                              {student.last_activity ? ` · ${formatWhen(student.last_activity, locale)}` : ""}
+                            </span>
                           </span>
-                          <span className="roster-meta">
-                            {student.total === 0 ? t("noChallengesShort") : t("progressCount", { done: student.completed, total: student.total })}
-                            {student.last_activity ? ` · ${formatWhen(student.last_activity, locale)}` : ""}
+                          <span className="roster-score">
+                            <strong>{student.points}</strong>
+                            <span>{t("placeRank", { rank: student.rank })}</span>
                           </span>
-                        </span>
-                        <span className="roster-score">
-                          <strong>{student.points}</strong>
-                          <span>{t("placeRank", { rank: student.rank })}</span>
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : null}
             </section>
           )
         })}
