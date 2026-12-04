@@ -353,6 +353,43 @@ export function ChallengePlay({
     return () => query.removeEventListener("change", apply)
   }, [])
 
+  const guideWidthRef = useRef(guideWidth)
+  const promptWidthRef = useRef(promptWidth)
+  const panelsRef = useRef(panels)
+  guideWidthRef.current = guideWidth
+  promptWidthRef.current = promptWidth
+  panelsRef.current = panels
+
+  useEffect(() => {
+    function fitSides() {
+      const box = frameRef.current
+      if (!box) return
+      const width = box.getBoundingClientRect().width || window.innerWidth
+      const reserveCenter = 280
+      const splitter = 10
+      const open = panelsRef.current
+      const showLeft = narrow || open.guide
+      const showRight = narrow || open.prompt || open.pseudo
+      const guide = guideWidthRef.current
+      const prompt = promptWidthRef.current
+      if (showLeft) {
+        const usedRight = showRight ? prompt + splitter : 0
+        const maxGuide = Math.max(180, width - reserveCenter - usedRight - splitter)
+        const next = Math.round(Math.min(Math.max(guide, 180), maxGuide))
+        if (next !== guide) setGuideWidth(next)
+      }
+      if (showRight) {
+        const usedLeft = showLeft ? guideWidthRef.current + splitter : 0
+        const maxPrompt = Math.max(180, width - reserveCenter - usedLeft - splitter)
+        const next = Math.round(Math.min(Math.max(promptWidthRef.current, 180), maxPrompt))
+        if (next !== promptWidthRef.current) setPromptWidth(next)
+      }
+    }
+    fitSides()
+    window.addEventListener("resize", fitSides)
+    return () => window.removeEventListener("resize", fitSides)
+  }, [panels.guide, panels.prompt, panels.pseudo, narrow])
+
   useEffect(() => {
     storeChallengePanels(panels)
     const frame = requestAnimationFrame(() => window.dispatchEvent(new Event("resize")))
@@ -1196,9 +1233,9 @@ export function ChallengePlay({
   const clampGuideSplit = (value: number) => clampIn(value, leftRef.current, 640, 120, 110, "height")
   const clampResults = (value: number) => clampIn(value, centerRef.current, 640, 72, 260, "height")
   const columns = [
-    leftOpen ? `${guideWidth}px 10px` : "",
+    leftOpen ? `minmax(0, ${guideWidth}px) 10px` : "",
     "minmax(0, 1fr)",
-    rightOpen ? `10px ${promptWidth}px` : "",
+    rightOpen ? `10px minmax(0, ${promptWidth}px)` : "",
   ]
     .filter(Boolean)
     .join(" ")

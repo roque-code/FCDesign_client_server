@@ -1207,6 +1207,30 @@
   background: var(--sheet);
 }
 
+/* El aside reutiliza .enunciado; sin stretch el texto se ensancha y queda cortado a la izquierda. */
+.build-right.enunciado,
+.challenge-right.enunciado {
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+}
+
+.challenge-right > .challenge-prompt,
+.build-right > .challenge-prompt {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.challenge-prompt .enunciado-body,
+.challenge-prompt .enunciado-text,
+.challenge-prompt h2 {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .challenge-right > .challenge-prompt .timer {
   margin-top: 0.75rem;
 }
