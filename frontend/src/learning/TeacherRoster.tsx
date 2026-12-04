@@ -274,12 +274,23 @@ export function TeacherRoster() {
     }
   }
 
+  const selected = communities?.find((item) => item.id === communityId) ?? null
+  const visible = routes && selected ? routesOf(routes, selected.name) : null
+  const orderedCommunities = communities
+    ? [...communities].sort((left, right) => left.name.localeCompare(right.name, locale))
+    : null
+
   if (opened) {
     const path = opened.detail.paths.find((item) => item.id === opened.routeId) ?? null
     const grade = path?.grade ?? (path ? percent(path.completed, path.total) : 0)
+    const classmates = visible?.find((item) => item.id === opened.routeId)?.students ?? []
+    const classmateIndex = classmates.findIndex((item) => item.id === opened.detail.person.id)
+    const previousStudent = classmateIndex > 0 ? classmates[classmateIndex - 1] : null
+    const nextStudent =
+      classmateIndex >= 0 && classmateIndex < classmates.length - 1 ? classmates[classmateIndex + 1] : null
     return (
       <>
-        <section className="enunciado path-intro">
+        <section className="enunciado path-intro roster-person-intro">
           <div>
             <p className="enunciado-kicker">{path?.name || t("route")}</p>
             <h2>{opened.detail.person.display_name}</h2>
@@ -290,6 +301,26 @@ export function TeacherRoster() {
                 : ""}
             </p>
           </div>
+          {classmates.length > 1 ? (
+            <div className="roster-student-nav" role="group" aria-label={t("students")}>
+              <button
+                type="button"
+                disabled={busy || previousStudent == null}
+                onClick={() => previousStudent && void openPerson(previousStudent.id, opened.routeId)}
+              >
+                {t("previousStudent")}
+              </button>
+              <button
+                type="button"
+                disabled={busy || nextStudent == null}
+                onClick={() => nextStudent && void openPerson(nextStudent.id, opened.routeId)}
+              >
+                {t("nextStudent")}
+              </button>
+            </div>
+          ) : (
+            <div className="roster-student-nav" aria-hidden="true" />
+          )}
           <div className="roster-heading-side">
             {path ? (
               <p className="path-count">
@@ -403,12 +434,6 @@ export function TeacherRoster() {
       </>
     )
   }
-
-  const selected = communities?.find((item) => item.id === communityId) ?? null
-  const visible = routes && selected ? routesOf(routes, selected.name) : null
-  const orderedCommunities = communities
-    ? [...communities].sort((left, right) => left.name.localeCompare(right.name, locale))
-    : null
 
   if (!selected) {
     return (

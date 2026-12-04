@@ -453,6 +453,28 @@
   gap: 1rem;
 }
 
+.roster-person-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+}
+
+.roster-person-intro > :first-child {
+  min-width: 0;
+}
+
+.roster-student-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.roster-person-intro .roster-heading-side {
+  justify-self: end;
+}
+
 .path-intro h2 {
   max-width: 36rem;
   font-size: 1.15rem;
@@ -2949,6 +2971,21 @@
 
   .path-intro {
     align-items: start;
+  }
+
+  .roster-person-intro {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+  }
+
+  .roster-student-nav {
+    justify-content: start;
+    order: 2;
+  }
+
+  .roster-person-intro .roster-heading-side {
+    justify-self: start;
+    order: 3;
   }
 
   .path-card {
