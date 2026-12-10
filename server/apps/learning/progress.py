@@ -270,6 +270,7 @@ def start_attempt(user, challenge_id, path_id: object = None) -> dict[str, objec
             # Completado (o abierto dentro de plazo): se puede ver aunque el plazo ya cerró.
             if current.status == ChallengeAttempt.OPEN:
                 current = _sync_focus(current)
+                _restore_missing_build_from_prior(current)
             return _bundle(current)
         if previous is None:
             previous = _latest_abandoned(user, challenge, path)
@@ -297,6 +298,7 @@ def start_attempt(user, challenge_id, path_id: object = None) -> dict[str, objec
         )
         if previous is not None:
             _carry_attempt_work(previous, current)
+        _restore_missing_build_from_prior(current)
     return _bundle(current)
 
 
@@ -683,26 +685,76 @@ def _carry_attempt_work(source: ChallengeAttempt, target: ChallengeAttempt) -> N
     )
 
 
+def _snap_quality(snap: WorkspaceSnapshot) -> int:
+    if not isinstance(snap.blockly_json, dict):
+        return -1
+    text = snap.pseudocode or ""
+    has_code = bool(text.strip()) and not _blank_pseudocode(text)
+    has_blocks = snap.blockly_json != {}
+    if not has_code and not has_blocks:
+        return -1
+    return (2 if has_code else 0) + (1 if has_blocks else 0)
+
+
 def _pick_build_snap(attempt: ChallengeAttempt) -> WorkspaceSnapshot | None:
     """Elige la foto de construcción con código o bloques reales, no la plantilla vacía."""
     rows = list(attempt.snapshots.filter(schema_version=1).order_by("-created_at", "-id"))
     best: WorkspaceSnapshot | None = None
     best_score = -1
     for snap in rows:
-        if not isinstance(snap.blockly_json, dict):
+        score = _snap_quality(snap)
+        if score < 0:
             continue
-        text = snap.pseudocode or ""
-        has_code = bool(text.strip()) and not _blank_pseudocode(text)
-        has_blocks = snap.blockly_json != {}
-        if not has_code and not has_blocks:
-            continue
-        score = (2 if has_code else 0) + (1 if has_blocks else 0)
         if score > best_score:
             best = snap
             best_score = score
             if best_score >= 3:
                 break
     return best
+
+
+def _prior_attempts(attempt: ChallengeAttempt):
+    rows = ChallengeAttempt.objects.filter(
+        user_id=attempt.user_id,
+        challenge_id=attempt.challenge_id,
+    ).exclude(pk=attempt.pk)
+    if attempt.path_id is not None:
+        rows = rows.filter(_path_scope(attempt.path))
+    return rows.order_by("-started_at", "-finished_at")
+
+
+def _restore_missing_build_from_prior(attempt: ChallengeAttempt) -> None:
+    """Si este intento solo tiene plantilla vacía, recupera el mejor borrador de uno anterior."""
+    current = _pick_build_snap(attempt)
+    current_score = _snap_quality(current) if current is not None else -1
+    if current_score >= 2:
+        return
+    for prior in _prior_attempts(attempt)[:8]:
+        snap = _pick_build_snap(prior)
+        if snap is None:
+            continue
+        score = _snap_quality(snap)
+        if score < 0 or score <= current_score:
+            continue
+        WorkspaceSnapshot.objects.create(
+            attempt=attempt,
+            schema_version=1,
+            blockly_json=snap.blockly_json,
+            ast_dump=snap.ast_dump,
+            pseudocode=snap.pseudocode,
+            bindings=snap.bindings,
+        )
+        draft = _latest(prior, "borrador")
+        if isinstance(draft, dict):
+            answer = draft.get("answer")
+            if isinstance(answer, dict):
+                _remember(attempt, "borrador", answer)
+        language = _latest(prior, "lenguaje_borrador")
+        if isinstance(language, dict):
+            answer = language.get("answer")
+            if isinstance(answer, dict):
+                _remember(attempt, "lenguaje_borrador", answer)
+        return
 
 
 def _path() -> LearningPath:

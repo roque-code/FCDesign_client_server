@@ -423,6 +423,42 @@ def test_el_borrador_ignora_la_plantilla_vacia_posterior(client) -> None:
     assert ChallengeAttempt.objects.get(pk=attempt_id).status == "open"
 
 
+def test_el_borrador_se_recupera_desde_un_intento_anterior(client) -> None:
+    from apps.editor.models import EditorPreference
+    from apps.learning.models import ChallengeAttempt, WorkspaceSnapshot
+
+    created = register(client, email="lab-borrador-previo@ejemplo.test")
+    EditorPreference.objects.get_or_create(user_id=created.json()["id"])
+    started = _start(client, "Presentar un saludo")
+    first_id = started["attempt"]["id"]
+    _stage(client, first_id, "comprender", {"ack": True})
+    _stage(client, first_id, "razonar", {"text": "<-"})
+    source = 'Algoritmo Laboratorio\nEscribir "anterior";\nFinAlgoritmo\n'
+    assert (
+        client.post(
+            f"/api/v1/learning/attempts/{first_id}/build/",
+            {"tool": "codigo", "source": source, "workspace": SALUDO},
+            format="json",
+        ).status_code
+        == 200
+    )
+    ChallengeAttempt.objects.filter(pk=first_id).update(status=ChallengeAttempt.ABANDONED)
+    second = _start(client, "Presentar un saludo")
+    second_id = second["attempt"]["id"]
+    assert second_id != first_id
+    # El nuevo intento solo tiene la plantilla; al reabrir debe volver el del anterior.
+    WorkspaceSnapshot.objects.filter(attempt_id=second_id, schema_version=1).delete()
+    WorkspaceSnapshot.objects.create(
+        attempt_id=second_id,
+        schema_version=1,
+        blockly_json={},
+        pseudocode="Algoritmo Laboratorio\nFinAlgoritmo\n",
+    )
+    resumed = _start(client, "Presentar un saludo")
+    assert resumed["attempt"]["id"] == second_id
+    assert "anterior" in resumed["attempt"]["draft"]["source"]
+
+
 def test_un_reto_cerrado_no_se_reabre_con_un_intento_vacio(client) -> None:
     from django.contrib.auth import get_user_model
 
