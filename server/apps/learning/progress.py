@@ -250,35 +250,52 @@ def start_attempt(user, challenge_id, path_id: object = None) -> dict[str, objec
     challenge = _published(challenge_id)
     path = _bound_path(user, challenge, path_id)
     _ensure_unlocked(user, challenge, path)
-    _ensure_open(user, challenge, path)
     with transaction.atomic():
         get_user_model().objects.select_for_update().get(pk=user.pk)
         current = _existing_attempt(user, challenge, path)
         previous: ChallengeAttempt | None = None
-        if current is not None and current.status == ChallengeAttempt.OPEN and _late(current):
-            _abandon(current)
-            previous = current
-            current = None
-        if current is None:
-            if previous is None:
-                previous = _latest_abandoned(user, challenge, path)
-            try:
-                _ensure_attempts_left(user, challenge, path)
-            except DomainError:
-                # Sin intentos nuevos: reabre el abandonado para ver el borrador/solución.
-                if previous is not None:
-                    return _bundle(previous)
-                raise
-            current = ChallengeAttempt.objects.create(
-                user=user,
-                challenge=challenge,
-                path=path,
-                focus=focus_start(focus_rules(user)),
-            )
+        deadline_passed = _deadline_passed(user, challenge, path)
+        if current is not None and current.status == ChallengeAttempt.OPEN:
+            if _late(current) or deadline_passed:
+                note = (
+                    "El plazo del reto terminó."
+                    if deadline_passed and not _late(current)
+                    else "Se agotó el tiempo."
+                )
+                _abandon(current, note)
+                previous = current
+                current = None
+        if current is not None:
+            # Completado (o abierto dentro de plazo): se puede ver aunque el plazo ya cerró.
+            if current.status == ChallengeAttempt.OPEN:
+                current = _sync_focus(current)
+            return _bundle(current)
+        if previous is None:
+            previous = _latest_abandoned(user, challenge, path)
+        if deadline_passed:
             if previous is not None:
-                _carry_attempt_work(previous, current)
-        else:
-            current = _sync_focus(current)
+                return _bundle(previous)
+            raise DomainError(
+                "El plazo de este reto ya terminó.",
+                code="locked",
+                status_code=403,
+            )
+        _ensure_open(user, challenge, path)
+        try:
+            _ensure_attempts_left(user, challenge, path)
+        except DomainError:
+            # Sin intentos nuevos: reabre el abandonado para ver el borrador/solución.
+            if previous is not None:
+                return _bundle(previous)
+            raise
+        current = ChallengeAttempt.objects.create(
+            user=user,
+            challenge=challenge,
+            path=path,
+            focus=focus_start(focus_rules(user)),
+        )
+        if previous is not None:
+            _carry_attempt_work(previous, current)
     return _bundle(current)
 
 
@@ -766,6 +783,19 @@ def _ensure_attempts_left(user, challenge: Challenge, path: LearningPath) -> Non
             code="locked",
             status_code=403,
         )
+
+
+def _deadline_passed(user, challenge: Challenge, path: LearningPath) -> bool:
+    """True si todas las colocaciones del reto en la ruta ya cerraron."""
+    copies = [
+        entry
+        for item, entry in _placements(path, user)
+        if entry is not None and item.id == challenge.id
+    ]
+    if not copies:
+        return False
+    spans = [_span(entry, timezone.now()) for entry in copies]
+    return "open" not in spans and "future" not in spans
 
 
 def _ensure_open(user, challenge: Challenge, path: LearningPath) -> None:

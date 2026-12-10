@@ -1352,3 +1352,107 @@ def test_la_ruta_limita_los_intentos_del_reto():
     )
     assert again.status_code == 200, again.content
     assert again.json()["attempt"]["status"] == "open"
+
+
+def test_plazo_cerrado_permite_ver_el_intento_del_alumno():
+    teacher = _teacher("plazo-ver-profe@ejemplo.test", "Profe Plazo Ver")
+    student, student_id = _student("plazo-ver-alumno@ejemplo.test", "Alumno Plazo Ver")
+    ids = _catalog_ids()
+    assert ids
+    path = teacher.post(
+        "/api/v1/learning/authored/",
+        {"name": "Con plazo", "description": ""},
+        format="json",
+    )
+    assert path.status_code == 201, path.content
+    path_id = path.json()["id"]
+    placed = teacher.put(
+        f"/api/v1/learning/authored/{path_id}/challenges/",
+        {"challenge_ids": [ids[0]]},
+        format="json",
+    )
+    assert placed.status_code == 200, placed.content
+    entry_id = placed.json()["challenges"][0]["entry_id"]
+    opens = timezone.now() - timedelta(hours=2)
+    closes = timezone.now() + timedelta(hours=2)
+    assert (
+        teacher.patch(
+            f"/api/v1/learning/authored/{path_id}/challenges/{ids[0]}/",
+            {
+                "entry_id": entry_id,
+                "opens_at": opens.isoformat(),
+                "closes_at": closes.isoformat(),
+            },
+            format="json",
+        ).status_code
+        == 200
+    )
+    group = teacher.post("/api/v1/communities/", {"name": "Grupo plazo ver"}, format="json")
+    assert group.status_code == 201, group.content
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{group.json()['id']}/members/",
+            {"user_id": student_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    assert (
+        teacher.put(
+            f"/api/v1/learning/authored/{path_id}/assignments/",
+            {"community_ids": [group.json()["id"]], "student_ids": [student_id]},
+            format="json",
+        ).status_code
+        == 200
+    )
+
+    started = student.post(
+        f"/api/v1/learning/challenges/{ids[0]}/attempts/",
+        {"path_id": path_id},
+        format="json",
+    )
+    assert started.status_code == 200, started.content
+    attempt_id = started.json()["attempt"]["id"]
+    ChallengeAttempt.objects.filter(pk=attempt_id).update(score=15)
+
+    past = timezone.now() - timedelta(minutes=5)
+    assert (
+        teacher.patch(
+            f"/api/v1/learning/authored/{path_id}/challenges/{ids[0]}/",
+            {"entry_id": entry_id, "closes_at": past.isoformat()},
+            format="json",
+        ).status_code
+        == 200
+    )
+
+    listed = student.get("/api/v1/learning/paths/").json()["results"]
+    row = next(item for item in listed if item["id"] == path_id)["challenges"][0]
+    assert row["state"] == "closed"
+    assert row["score"] == 15
+
+    viewed = student.post(
+        f"/api/v1/learning/challenges/{ids[0]}/attempts/",
+        {"path_id": path_id},
+        format="json",
+    )
+    assert viewed.status_code == 200, viewed.content
+    assert viewed.json()["attempt"]["id"] == attempt_id
+    assert viewed.json()["attempt"]["status"] == "abandoned"
+    assert viewed.json()["attempt"]["score"] == 15
+
+    other, other_id = _student("plazo-ver-vacio@ejemplo.test", "Sin Intento")
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{group.json()['id']}/members/",
+            {"user_id": other_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    blocked = other.post(
+        f"/api/v1/learning/challenges/{ids[0]}/attempts/",
+        {"path_id": path_id},
+        format="json",
+    )
+    assert blocked.status_code == 403
+    assert "plazo" in blocked.json()["error"]["message"].casefold()

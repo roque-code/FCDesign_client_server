@@ -27,6 +27,10 @@ function hasSchedule(item: LabPathChallenge): boolean {
   return item.opens_at != null || item.closes_at != null
 }
 
+function canReviewClosed(item: LabPathChallenge): boolean {
+  return Boolean(item.in_progress || item.attempt_count > 0 || item.score != null)
+}
+
 function ChallengeRow({
   item,
   onOpen,
@@ -36,6 +40,16 @@ function ChallengeRow({
 }) {
   const t = useT()
   const locale = useLocale()
+  const reviewClosed = item.state === "closed" && canReviewClosed(item)
+  const disabled =
+    item.state === "locked" ||
+    item.state === "scheduled" ||
+    (item.state === "closed" && !reviewClosed)
+  const label = reviewClosed
+    ? t("stateDone")
+    : STATE[item.state]
+      ? t(STATE[item.state])
+      : t("stateOpen")
   return (
     <li className={`path-item path-${item.state}`}>
       <span className="path-index">{item.position}</span>
@@ -64,10 +78,10 @@ function ChallengeRow({
       <button
         type="button"
         className={item.state === "available" ? "primary" : undefined}
-        disabled={item.state === "locked" || item.state === "scheduled" || item.state === "closed"}
+        disabled={disabled}
         onClick={onOpen}
       >
-        {STATE[item.state] ? t(STATE[item.state]) : t("stateOpen")}
+        {label}
       </button>
     </li>
   )
