@@ -393,6 +393,36 @@ def test_el_borrador_se_recupera_tras_agotarse_el_tiempo(client) -> None:
     assert again["attempt"]["language_draft"]["source"] == java
 
 
+def test_el_borrador_ignora_la_plantilla_vacia_posterior(client) -> None:
+    from apps.editor.models import EditorPreference
+    from apps.learning.models import ChallengeAttempt, WorkspaceSnapshot
+
+    created = register(client, email="lab-borrador-plantilla@ejemplo.test")
+    EditorPreference.objects.get_or_create(user_id=created.json()["id"])
+    started = _start(client, "Presentar un saludo")
+    attempt_id = started["attempt"]["id"]
+    _stage(client, attempt_id, "comprender", {"ack": True})
+    _stage(client, attempt_id, "razonar", {"text": "<-"})
+    source = 'Algoritmo Laboratorio\nEscribir "queda";\nFinAlgoritmo\n'
+    saved = client.post(
+        f"/api/v1/learning/attempts/{attempt_id}/build/",
+        {"tool": "codigo", "source": source, "workspace": SALUDO},
+        format="json",
+    )
+    assert saved.status_code == 200, saved.content
+    # Una foto posterior con solo la plantilla no debe tapar el trabajo real.
+    WorkspaceSnapshot.objects.create(
+        attempt_id=attempt_id,
+        schema_version=1,
+        blockly_json={},
+        pseudocode="Algoritmo Laboratorio\nFinAlgoritmo\n",
+    )
+    again = _start(client, "Presentar un saludo")
+    assert again["attempt"]["id"] == attempt_id
+    assert "queda" in again["attempt"]["draft"]["source"]
+    assert ChallengeAttempt.objects.get(pk=attempt_id).status == "open"
+
+
 def test_un_reto_cerrado_no_se_reabre_con_un_intento_vacio(client) -> None:
     from django.contrib.auth import get_user_model
 

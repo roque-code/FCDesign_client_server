@@ -426,9 +426,19 @@ export function ChallengePlay({
         const draft = result.attempt.draft
         if (draft && !draftLoaded.current) {
           draftLoaded.current = true
-          setMode(draft.tool)
-          if (draft.tool === "codigo") setCode(draft.source || starterSource(locale))
-          if (draft.tool === "diagrama" && draft.source) {
+          const draftSource = (draft.source ?? "").trim()
+          const blankDraft =
+            !draftSource || /^Algoritmo\s+\S+\s+FinAlgoritmo$/i.test(draftSource.replace(/\s+/g, " "))
+          const hasBlocks = draft.blocks != null && Object.keys(draft.blocks as object).length > 0
+          const tool =
+            draft.tool === "codigo" && blankDraft && hasBlocks
+              ? "bloques"
+              : draft.tool === "diagrama" && blankDraft && hasBlocks
+                ? "bloques"
+                : draft.tool
+          setMode(tool)
+          if (tool === "codigo" && !blankDraft) setCode(draft.source)
+          if (tool === "diagrama" && !blankDraft) {
             setDiagramSource(draft.source)
             void api.preferences().then(
               (preference) => {
@@ -455,7 +465,7 @@ export function ChallengePlay({
               },
             )
           }
-          if (draft.tool === "bloques" && draft.blocks) {
+          if ((tool === "bloques" || hasBlocks) && draft.blocks) {
             setWorkspace(draft.blocks)
             setBlockRestore({ key: Date.now(), state: draft.blocks })
           }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 import time
 from typing import Any
 
@@ -653,11 +654,19 @@ def _latest_abandoned(user, challenge: Challenge, path: LearningPath) -> Challen
     )
 
 
+def _blank_pseudocode(text: str) -> bool:
+    compact = " ".join(text.split())
+    if not compact:
+        return True
+    return bool(re.fullmatch(r"Algoritmo\s+\S+\s+FinAlgoritmo", compact, flags=re.IGNORECASE))
+
+
 def _carry_attempt_work(source: ChallengeAttempt, target: ChallengeAttempt) -> None:
     """Copia etapas y borradores al nuevo intento para no perder el trabajo autoguardado."""
     rows = list(source.snapshots.order_by("created_at", "id"))
     if not rows:
         return
+    # Conserva created_at para que el borrador “más reciente” siga siendo el correcto.
     WorkspaceSnapshot.objects.bulk_create(
         [
             WorkspaceSnapshot(
@@ -667,10 +676,33 @@ def _carry_attempt_work(source: ChallengeAttempt, target: ChallengeAttempt) -> N
                 ast_dump=snap.ast_dump,
                 pseudocode=snap.pseudocode,
                 bindings=snap.bindings,
+                created_at=snap.created_at,
             )
             for snap in rows
         ]
     )
+
+
+def _pick_build_snap(attempt: ChallengeAttempt) -> WorkspaceSnapshot | None:
+    """Elige la foto de construcción con código o bloques reales, no la plantilla vacía."""
+    rows = list(attempt.snapshots.filter(schema_version=1).order_by("-created_at", "-id"))
+    best: WorkspaceSnapshot | None = None
+    best_score = -1
+    for snap in rows:
+        if not isinstance(snap.blockly_json, dict):
+            continue
+        text = snap.pseudocode or ""
+        has_code = bool(text.strip()) and not _blank_pseudocode(text)
+        has_blocks = snap.blockly_json != {}
+        if not has_code and not has_blocks:
+            continue
+        score = (2 if has_code else 0) + (1 if has_blocks else 0)
+        if score > best_score:
+            best = snap
+            best_score = score
+            if best_score >= 3:
+                break
+    return best
 
 
 def _path() -> LearningPath:
@@ -1152,13 +1184,8 @@ def _build_snapshot(attempt: ChallengeAttempt) -> dict[str, object] | None:
     if attempt.challenge.activity_type != Challenge.BUILD:
         return None
     language = _language_for_solution(attempt)
-    snap = attempt.snapshots.filter(schema_version=1).order_by("-created_at").first()
-    has_snap = (
-        snap is not None
-        and isinstance(snap.blockly_json, dict)
-        and (bool(snap.pseudocode) or snap.blockly_json != {})
-    )
-    if not has_snap:
+    snap = _pick_build_snap(attempt)
+    if snap is None:
         if language is None:
             return None
         return {"tool": "codigo", "source": "", "language": language}
@@ -1177,10 +1204,14 @@ def _build_snapshot(attempt: ChallengeAttempt) -> dict[str, object] | None:
             chosen = _chosen_tool(answer)
             if chosen is not None:
                 tool = chosen
-    payload: dict[str, object] = {"tool": tool, "source": snap.pseudocode or ""}
-    if tool == "bloques" or (not snap.pseudocode and snap.blockly_json):
+    source = snap.pseudocode or ""
+    # Si el último borrador quedó en plantilla vacía pero hay código en la foto, úsalo.
+    if _blank_pseudocode(source):
+        tool = "bloques" if snap.blockly_json else tool
+    payload: dict[str, object] = {"tool": tool, "source": source if not _blank_pseudocode(source) else ""}
+    if tool == "bloques" or (not payload["source"] and snap.blockly_json):
         payload["blocks"] = snap.blockly_json
-        if tool != "bloques" and not snap.pseudocode:
+        if tool != "bloques" and not payload["source"]:
             payload["tool"] = "bloques"
     # Sin Probar exitoso: es borrador autoguardado; igual se muestra en la revisión.
     if not _build_passed(attempt):
