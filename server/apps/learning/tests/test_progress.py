@@ -349,6 +349,50 @@ def test_el_tiempo_configurado_cierra_el_intento_y_permite_otro(client) -> None:
     assert again["attempt"]["seconds_left"] > 0
 
 
+def test_el_borrador_se_recupera_tras_agotarse_el_tiempo(client) -> None:
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.editor.models import EditorPreference
+    from apps.learning.models import Challenge, ChallengeAttempt
+
+    created = register(client, email="lab-borrador-tiempo@ejemplo.test")
+    EditorPreference.objects.get_or_create(user_id=created.json()["id"])
+    started = _start(client, "Presentar un saludo")
+    attempt_id = started["attempt"]["id"]
+    _stage(client, attempt_id, "comprender", {"ack": True})
+    _stage(client, attempt_id, "razonar", {"text": "<-"})
+    source = 'Algoritmo Laboratorio\nEscribir "salvado";\nFinAlgoritmo\n'
+    saved = client.post(
+        f"/api/v1/learning/attempts/{attempt_id}/build/",
+        {"tool": "codigo", "source": source, "workspace": SALUDO},
+        format="json",
+    )
+    assert saved.status_code == 200, saved.content
+    java = "public class Main { public static void main(String[] a) { System.out.println(1); } }\n"
+    lang = client.post(
+        f"/api/v1/learning/attempts/{attempt_id}/language/",
+        {"draft": True, "language": "java", "source": java},
+        format="json",
+    )
+    assert lang.status_code == 200, lang.content
+    challenge = Challenge.objects.get(pk=started["challenge"]["id"])
+    challenge.time_limit_seconds = 30
+    challenge.save(update_fields=["time_limit_seconds"])
+    ChallengeAttempt.objects.filter(pk=attempt_id).update(
+        started_at=timezone.now() - timedelta(seconds=40)
+    )
+    # Agota el intento abierto al volver a entrar; el nuevo arrastra borrador y lenguaje.
+    again = _start(client, "Presentar un saludo")
+    assert again["attempt"]["status"] == "open"
+    assert again["attempt"]["id"] != attempt_id
+    assert again["attempt"]["draft"]["source"] == source
+    assert "salvado" in again["attempt"]["draft"]["source"]
+    assert again["attempt"]["language_draft"]["language"] == "java"
+    assert again["attempt"]["language_draft"]["source"] == java
+
+
 def test_un_reto_cerrado_no_se_reabre_con_un_intento_vacio(client) -> None:
     from django.contrib.auth import get_user_model
 

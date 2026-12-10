@@ -254,17 +254,29 @@ def start_attempt(user, challenge_id, path_id: object = None) -> dict[str, objec
     with transaction.atomic():
         get_user_model().objects.select_for_update().get(pk=user.pk)
         current = _existing_attempt(user, challenge, path)
+        previous: ChallengeAttempt | None = None
         if current is not None and current.status == ChallengeAttempt.OPEN and _late(current):
             _abandon(current)
+            previous = current
             current = None
         if current is None:
-            _ensure_attempts_left(user, challenge, path)
+            if previous is None:
+                previous = _latest_abandoned(user, challenge, path)
+            try:
+                _ensure_attempts_left(user, challenge, path)
+            except DomainError:
+                # Sin intentos nuevos: reabre el abandonado para ver el borrador/solución.
+                if previous is not None:
+                    return _bundle(previous)
+                raise
             current = ChallengeAttempt.objects.create(
                 user=user,
                 challenge=challenge,
                 path=path,
                 focus=focus_start(focus_rules(user)),
             )
+            if previous is not None:
+                _carry_attempt_work(previous, current)
         else:
             current = _sync_focus(current)
     return _bundle(current)
@@ -609,6 +621,39 @@ def _existing_attempt(
     if completed is not None:
         return completed
     return rows.filter(status=ChallengeAttempt.OPEN).order_by("-progress", "-started_at").first()
+
+
+def _latest_abandoned(user, challenge: Challenge, path: LearningPath) -> ChallengeAttempt | None:
+    return (
+        ChallengeAttempt.objects.filter(
+            user=user,
+            challenge=challenge,
+            status=ChallengeAttempt.ABANDONED,
+        )
+        .filter(_path_scope(path))
+        .order_by("-finished_at", "-started_at")
+        .first()
+    )
+
+
+def _carry_attempt_work(source: ChallengeAttempt, target: ChallengeAttempt) -> None:
+    """Copia etapas y borradores al nuevo intento para no perder el trabajo autoguardado."""
+    rows = list(source.snapshots.order_by("created_at", "id"))
+    if not rows:
+        return
+    WorkspaceSnapshot.objects.bulk_create(
+        [
+            WorkspaceSnapshot(
+                attempt=target,
+                schema_version=snap.schema_version,
+                blockly_json=snap.blockly_json,
+                ast_dump=snap.ast_dump,
+                pseudocode=snap.pseudocode,
+                bindings=snap.bindings,
+            )
+            for snap in rows
+        ]
+    )
 
 
 def _path() -> LearningPath:

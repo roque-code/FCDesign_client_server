@@ -1328,13 +1328,15 @@ def test_la_ruta_limita_los_intentos_del_reto():
     attempt_id = first.json()["attempt"]["id"]
     ChallengeAttempt.objects.filter(pk=attempt_id).update(status=ChallengeAttempt.ABANDONED)
 
-    blocked = student.post(
+    # Sin intentos libres se reabre el abandonado (para ver borrador/resultado), no un 403.
+    reviewed = student.post(
         f"/api/v1/learning/challenges/{ids[0]}/attempts/",
         {"path_id": path_id},
         format="json",
     )
-    assert blocked.status_code == 403
-    assert "intentos" in blocked.json()["error"]["message"].casefold()
+    assert reviewed.status_code == 200, reviewed.content
+    assert reviewed.json()["attempt"]["id"] == attempt_id
+    assert reviewed.json()["attempt"]["status"] == "abandoned"
 
     cleared = teacher.patch(
         f"/api/v1/learning/authored/{path_id}/challenges/{ids[0]}/",
