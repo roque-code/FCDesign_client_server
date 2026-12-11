@@ -1267,10 +1267,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ workspace }),
     }),
-  startLab: (workspace: object) =>
+  startLab: (workspace: object, source?: string) =>
     request<LabRun>("/api/v1/learning/run/", {
       method: "POST",
-      body: JSON.stringify({ workspace }),
+      body: JSON.stringify(source != null && source !== "" ? { workspace, source } : { workspace }),
     }),
   labRun: (id: string) => request<LabRun>(`/api/v1/learning/runs/${id}/`),
   controlLab: (id: string, action: string) =>
@@ -1386,10 +1386,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({}),
     }),
-  checkAttempt: (attemptId: string, workspace: object, tool?: string) =>
+  checkAttempt: (attemptId: string, workspace: object, tool?: string, source?: string) =>
     request<LabSession>(attemptCheckPath(attemptId), {
       method: "POST",
-      body: JSON.stringify({ workspace, tool }),
+      body: JSON.stringify({ workspace, tool, source }),
     }),
   saveBuild: (
     attemptId: string,

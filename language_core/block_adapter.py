@@ -62,7 +62,7 @@ from language_core.pseudocode import (
 )
 from language_core.semantic_analyzer import analyze
 
-MAX_BLOCKS = 400
+MAX_BLOCKS = 2500
 MAX_DEPTH = 64
 MAX_SEGUN_CASES = 12
 MAX_DIMENSIONS = 4

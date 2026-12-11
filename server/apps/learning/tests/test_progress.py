@@ -423,6 +423,36 @@ def test_el_borrador_ignora_la_plantilla_vacia_posterior(client) -> None:
     assert ChallengeAttempt.objects.get(pk=attempt_id).status == "open"
 
 
+def test_comprobar_por_codigo_no_exige_lienzo(client, monkeypatch) -> None:
+    """Un algoritmo grande no debe fallar Probar solo porque no cabe en Blockly."""
+    from apps.editor.models import EditorPreference
+
+    created = register(client, email="lab-check-codigo@ejemplo.test")
+    EditorPreference.objects.get_or_create(user_id=created.json()["id"])
+    started = _start(client, "Presentar un saludo")
+    attempt_id = started["attempt"]["id"]
+    _stage(client, attempt_id, "comprender", {"ack": True})
+    _stage(client, attempt_id, "razonar", {"text": "<-"})
+    monkeypatch.setattr("language_core.block_import.MAX_BLOCKS", 3)
+    monkeypatch.setattr("language_core.block_adapter.MAX_BLOCKS", 3)
+    source = (
+        'Algoritmo Laboratorio\n'
+        'Definir saludo Como Cadena;\n'
+        'saludo <- "hola";\n'
+        "Escribir saludo;\n"
+        "FinAlgoritmo\n"
+    )
+    checked = client.post(
+        f"/api/v1/learning/attempts/{attempt_id}/check/",
+        {"tool": "codigo", "source": source, "workspace": {}},
+        format="json",
+    )
+    assert checked.status_code == 200, checked.content
+    assert checked.json()["passed"] is True
+    body = checked.json()
+    assert not any("demasiados bloques" in str(item.get("message", "")).lower() for item in body.get("diagnostics", []))
+
+
 def test_el_borrador_se_recupera_desde_un_intento_anterior(client) -> None:
     from apps.editor.models import EditorPreference
     from apps.learning.models import ChallengeAttempt, WorkspaceSnapshot

@@ -12,20 +12,45 @@ from apps.learning.services import load_workspace
 from config.errors import DomainError
 from language_core.block_adapter import Adapted, adapt_workspace
 from language_core.debugger import DebugRejected, open_program
+from language_core.interpreter import compile_source
 from language_core.runtime import Limits
 
 _ACTIONS = {"step", "continue", "pause", "stop", "restart"}
 
 
 def start_run(user, data: dict[str, object]) -> dict[str, object]:
+    source = data.get("source")
+    if isinstance(source, str) and source.strip():
+        return _start_from_source(user, source)
     workspace = load_workspace(data)
     adapted = adapt_workspace(workspace)
     if adapted.program is None or any(item.severity == "error" for item in adapted.diagnostics):
         return _refused(adapted)
-    consume_execution(user)
+    return _launch_adapted(user, adapted)
+
+
+def _start_from_source(user, source: str) -> dict[str, object]:
+    if len(source.encode("utf-8")) > 256 * 1024:
+        raise DomainError("El código es demasiado grande.")
     profile, config = profile_for_user(user)
+    compiled = compile_source(source, profile)
+    adapted = Adapted(
+        program=compiled.program,
+        source=source,
+        bindings=(),
+        diagnostics=tuple(compiled.diagnostics),
+    )
+    if adapted.program is None or any(item.severity == "error" for item in adapted.diagnostics):
+        return _refused(adapted)
+    return _launch_adapted(user, adapted, config=config)
+
+
+def _launch_adapted(user, adapted: Adapted, config: dict[str, object] | None = None) -> dict[str, object]:
+    consume_execution(user)
+    profile, found = profile_for_user(user)
+    runner_config = config if config is not None else found
     if settings.EXECUTION_RUNNER == "redis":
-        return _launch_lab(user.pk, adapted, config)
+        return _launch_lab(user.pk, adapted, runner_config)
     session = open_program(adapted.program, adapted.source, adapted.diagnostics, profile=profile)
     live = begin(
         user.pk,

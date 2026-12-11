@@ -52,8 +52,9 @@ from apps.learning.services import load_workspace
 from config.errors import DomainError
 from language_core.ast_nodes import dump
 from language_core.block_adapter import adapt_workspace
+from language_core.block_import import workspace_from_source
 from language_core.debugger import drive
-from language_core.interpreter import Interpreter
+from language_core.interpreter import Interpreter, compile_source
 from language_core.runtime import Cancellation, Limits
 
 _WEIGHTS = DEFAULT_WEIGHTS
@@ -347,6 +348,12 @@ def check_attempt(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
         raise DomainError(
             "Termina el análisis antes de comprobar.", code="conflict", status_code=409
         )
+    tool = _chosen_tool(data)
+    source = data.get("source")
+    # Código/diagrama: califica el texto directo. No exige pasarlo a Blockly
+    # (algoritmos grandes con arreglos superan el tope de bloques del lienzo).
+    if tool in ("codigo", "diagrama") and isinstance(source, str) and source.strip():
+        return _check_source_attempt(user, attempt, source, tool)
     workspace = load_workspace(data)
     concept = attempt.challenge.unit.concept.name
     foreign = _foreign_blocks(workspace, list(attempt.challenge.allowed_blocks))
@@ -378,7 +385,6 @@ def check_attempt(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
     if not attempt.challenge.test_cases.exists():
         passed = not missing
         graded = {"passed": passed, "outputs": []}
-        tool = _chosen_tool(data)
         if tool is not None:
             graded["tool"] = tool
         _remember(attempt, "comprobar", graded)
@@ -402,11 +408,77 @@ def check_attempt(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
     passed = _every_case_passed(cases) and not missing
     outputs = [str(item["output"]) for item in cases]
     graded: dict[str, object] = {"passed": passed, "outputs": outputs}
-    tool = _chosen_tool(data)
     if tool is not None:
         graded["tool"] = tool
     _remember(attempt, "comprobar", graded)
     diagnostics = _named(concept, adapted.diagnostics)
+    if missing:
+        diagnostics.append(
+            {
+                "severity": "error",
+                "code": "L0102",
+                "message": f"{concept}: Falta un bloque que el reto pide.",
+                "line": 1,
+                "column": 1,
+                "suggestion": None,
+            }
+        )
+    _record_progress(attempt)
+    return _bundle(attempt, passed=passed, cases=cases, diagnostics=diagnostics)
+
+
+def _check_source_attempt(user, attempt: ChallengeAttempt, source: str, tool: str) -> dict[str, object]:
+    """Comprueba pseudocódigo o diagrama sin exigir un lienzo de Blockly."""
+    if len(source.encode("utf-8")) > 256 * 1024:
+        raise DomainError("El código es demasiado grande.")
+    concept = attempt.challenge.unit.concept.name
+    profile, _config = profile_for_user(user)
+    compiled = compile_source(source, profile)
+    imported = workspace_from_source(source, profile=profile)
+    if imported.workspace is not None:
+        adapted = adapt_workspace(imported.workspace)
+        _save_tree(attempt, imported.workspace, adapted)
+        missing = _missing_blocks(imported.workspace, _required(attempt.challenge))
+    else:
+        WorkspaceSnapshot.objects.create(
+            attempt=attempt,
+            schema_version=1,
+            blockly_json={},
+            ast_dump="" if compiled.program is None else dump(compiled.program),
+            pseudocode=source,
+            bindings=[],
+        )
+        missing = []
+    errors = [item for item in compiled.diagnostics if item.severity == "error"]
+    if compiled.program is None or errors:
+        _remember(attempt, "comprobar", {"passed": False, "tool": tool})
+        _record_progress(attempt)
+        return _bundle(attempt, passed=False, diagnostics=_named(concept, compiled.diagnostics))
+    if not attempt.challenge.test_cases.exists():
+        passed = not missing
+        graded: dict[str, object] = {"passed": passed, "outputs": [], "tool": tool}
+        _remember(attempt, "comprobar", graded)
+        diagnostics = _named(concept, compiled.diagnostics)
+        if missing:
+            diagnostics.append(
+                {
+                    "severity": "error",
+                    "code": "L0102",
+                    "message": f"{concept}: Falta un bloque que el reto pide.",
+                    "line": 1,
+                    "column": 1,
+                    "suggestion": None,
+                }
+            )
+        _record_progress(attempt)
+        return _bundle(attempt, passed=passed, cases=[], diagnostics=diagnostics)
+    consume_execution(user)
+    cases = _grade_cases(compiled.program, source, attempt.challenge, profile)
+    passed = _every_case_passed(cases) and not missing
+    outputs = [str(item["output"]) for item in cases]
+    graded = {"passed": passed, "outputs": outputs, "tool": tool}
+    _remember(attempt, "comprobar", graded)
+    diagnostics = _named(concept, compiled.diagnostics)
     if missing:
         diagnostics.append(
             {

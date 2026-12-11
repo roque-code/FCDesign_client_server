@@ -199,12 +199,30 @@ class Host:
 
     def open_lab(self, body: dict[str, Any]) -> dict[str, object]:
         self._need("lab")
+        profile_body = _profile_body(body.get("profile"))
+        profile = profile_from_mapping(_profile_name(profile_body), profile_body)
+        source = body.get("source")
+        if isinstance(source, str) and source.strip():
+            if len(source.encode("utf-8")) > MAX_SOURCE:
+                raise HostError("El archivo supera 64 KiB.")
+            compiled = compile_source(source, profile)
+            if compiled.program is None or any(
+                item.severity == "error" for item in compiled.diagnostics
+            ):
+                return _lab_refused(source, (), compiled.diagnostics)
+            session = open_program(compiled.program, source, compiled.diagnostics, profile=profile)
+            live = self._keep(session, interactive=True)
+            live.kind = "lab"
+            live.source = source
+            live.program = compiled.program
+            live.origin = tuple(compiled.diagnostics)
+            live.bindings = []
+            live.profile = dict(profile_body)
+            return _lab_view(live)
         workspace = _workspace(body)
         adapted = adapt_workspace(workspace)
         if adapted.program is None or any(item.severity == "error" for item in adapted.diagnostics):
             return _lab_refused(adapted.source, adapted.bindings, adapted.diagnostics)
-        profile_body = _profile_body(body.get("profile"))
-        profile = profile_from_mapping(_profile_name(profile_body), profile_body)
         session = open_program(adapted.program, adapted.source, adapted.diagnostics, profile=profile)
         live = self._keep(session, interactive=True)
         live.kind = "lab"

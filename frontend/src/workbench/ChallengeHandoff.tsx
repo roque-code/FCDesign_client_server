@@ -2,7 +2,6 @@ import { useEffect, useState, type CSSProperties, type FormEvent } from "react"
 
 import { ApiError, api, bumpRunUsage, type Account, type LabPath } from "../api"
 import { translatedMessage, useT } from "../i18n"
-import { inInstalledApp, localImport } from "../runtime"
 import { handoffBlock, handoffResult, handoffTargets } from "./handoffRules"
 
 const BLOCK_NOTE = {
@@ -72,13 +71,7 @@ export function ChallengeHandoff({
         setNote(t(BLOCK_NOTE[block]))
         return
       }
-      const imported = inInstalledApp() ? await localImport(source) : await api.importLab(source)
-      if (!imported.workspace) {
-        const error = imported.diagnostics.find((item) => item.severity === "error")
-        setNote(error ? translatedMessage(error.message) : t("notYetMatch"))
-        return
-      }
-      const checked = await api.checkAttempt(session.attempt.id, imported.workspace, "codigo")
+      const checked = await api.checkAttempt(session.attempt.id, {}, "codigo", source)
       if ((checked.cases ?? []).length > 0) onAccount(bumpRunUsage(account))
       const outcome = handoffResult(checked)
       setNote(

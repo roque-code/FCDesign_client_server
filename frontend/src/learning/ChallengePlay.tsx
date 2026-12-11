@@ -45,6 +45,7 @@ import {
   localInputLab,
   localLabRun,
   localStartLab,
+  localValidate,
   openLabEvents,
   type ForeignCheck,
 } from "../runtime"
@@ -759,13 +760,42 @@ export function ChallengePlay({
     setCases(null)
     setLabRun(null)
     try {
-      const canvas = await canvasWorkspace()
-      if (!canvas) {
-        setNote(t("notYetMatch"))
+      if (buildMode === "bloques") {
+        const canvas = await canvasWorkspace()
+        if (!canvas) {
+          setNote(t("notYetMatch"))
+          return
+        }
+        setDiagnostics([])
+        setNote(t("foreignCheckClean"))
+        setOutput("")
         return
       }
-      setDiagnostics([])
-      setNote(t("foreignCheckClean"))
+      const source = buildMode === "codigo" ? code : diagramSource
+      if (inInstalledApp()) {
+        const checked = await localValidate(source, languageProfile())
+        setDiagnostics(checked.diagnostics)
+        setNote(
+          checked.diagnostics.some((item) => item.severity === "error")
+            ? t("notYetMatch")
+            : t("foreignCheckClean"),
+        )
+        setOutput("")
+        return
+      }
+      // En web, Probar califica el texto; Validar solo confirma que compila vía import.
+      // Si el lienzo no cabe, el límite de bloques no invalida el pseudocódigo.
+      const imported = await api.importLab(source)
+      const errors = imported.diagnostics.filter((item) => item.severity === "error")
+      const onlyBlockCap =
+        errors.length > 0 && errors.every((item) => /demasiados bloques/i.test(item.message))
+      if (imported.workspace || onlyBlockCap) {
+        setDiagnostics(onlyBlockCap ? [] : imported.diagnostics)
+        setNote(t("foreignCheckClean"))
+      } else {
+        setDiagnostics(imported.diagnostics)
+        setNote(t("notYetMatch"))
+      }
       setOutput("")
     } catch (caught) {
       setError(messageOf(caught, t("challengeContinueError")))
@@ -864,8 +894,9 @@ export function ChallengePlay({
     setNote("")
     let keepHold = false
     try {
-      const canvas = await canvasWorkspace()
-      if (!canvas) {
+      const source = buildMode === "bloques" ? undefined : buildMode === "codigo" ? code : diagramSource
+      const canvas = buildMode === "bloques" ? await canvasWorkspace() : {}
+      if (buildMode === "bloques" && !canvas) {
         setNote(t("notYetMatch"))
         return
       }
@@ -873,9 +904,9 @@ export function ChallengePlay({
         ? await (async () => {
             const quota = await api.consumeExecution()
             onAccount(withRunUsage(account, quota.used))
-            return localStartLab(canvas, languageProfile())
+            return localStartLab(canvas ?? {}, languageProfile(), source)
           })()
-        : await api.startLab(canvas)
+        : await api.startLab(canvas ?? {}, source)
       if (!inInstalledApp()) onAccount(bumpRunUsage(account))
       rememberRun(result)
       if (result.status === "paused" && result.id) {
@@ -931,24 +962,7 @@ export function ChallengePlay({
       return
     }
     const source = buildMode === "codigo" ? code : diagramSource
-    setBusy(true)
-    setError("")
-    setLabRun(null)
-    try {
-      const imported = inInstalledApp()
-        ? await localImport(source, languageProfile())
-        : await api.importLab(source)
-      if (!imported.workspace) {
-        setDiagnostics(imported.diagnostics)
-        setNote(t("notYetMatch"))
-        return
-      }
-      apply(await api.checkAttempt(attempt.id, imported.workspace, buildMode))
-    } catch (caught) {
-      setError(messageOf(caught, t("challengeContinueError")))
-    } finally {
-      setBusy(false)
-    }
+    await run(() => api.checkAttempt(attempt.id, {}, buildMode, source))
   }
 
   function closeForeignSession() {

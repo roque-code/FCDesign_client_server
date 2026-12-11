@@ -136,8 +136,10 @@ export function localImport(
   return localJson("/local/v1/lab/import", profile ? { source, profile } : { source })
 }
 
-export function localStartLab(workspace: object, profile?: LanguageBody): Promise<LabRun> {
-  return localJson("/local/v1/lab/runs", profile ? { workspace, profile } : { workspace })
+export function localStartLab(workspace: object, profile?: LanguageBody, source?: string): Promise<LabRun> {
+  const body: Record<string, unknown> = source != null && source !== "" ? { workspace, source } : { workspace }
+  if (profile) body.profile = profile
+  return localJson("/local/v1/lab/runs", body)
 }
 
 export function localControlLab(id: string, action: string): Promise<LabRun> {
