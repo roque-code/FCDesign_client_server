@@ -1336,7 +1336,7 @@ export function ChallengePlay({
           <p className="note">{t("languageNoteOpen")}</p>
         ) : null}
       </aside>
-    ) : null}
+    ) : null
 
   return (
     <div className="lab-challenge challenge-layout build-layout" data-phone={phonePane}>
