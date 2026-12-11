@@ -144,8 +144,20 @@ function CaseResults({
 
 const NARROW_QUERY = "(max-width: 980px)"
 const PANELS_KEY = "traza.challenge-panels"
+const PSEUDO_FONT_KEY = "traza.challenge-pseudo-font"
+const PSEUDO_FONT_STEPS = [0.72, 0.82, 0.92, 1] as const
 
 type ChallengePanels = { guide: boolean; prompt: boolean; pseudo: boolean; cases: boolean }
+
+function readPseudoFont(): number {
+  try {
+    const saved = Number(localStorage.getItem(PSEUDO_FONT_KEY))
+    if (PSEUDO_FONT_STEPS.includes(saved as (typeof PSEUDO_FONT_STEPS)[number])) return saved
+  } catch {
+    /* ignore */
+  }
+  return 0.92
+}
 
 function readChallengePanels(): ChallengePanels {
   const open: ChallengePanels = { guide: true, prompt: true, pseudo: true, cases: true }
@@ -238,6 +250,7 @@ export function ChallengePlay({
   const [diagramIncoming, setDiagramIncoming] = useState<DiagramRequest | null>(null)
   const [guideWidth, setGuideWidth] = useState(() => sideWidth(0.22, 220, 320))
   const [panels, setPanels] = useState<ChallengePanels>(readChallengePanels)
+  const [pseudoFont, setPseudoFont] = useState(readPseudoFont)
   const [promptWidth, setPromptWidth] = useState(() => sideWidth(0.28, 260, 400))
   const [guideSplit, setGuideSplit] = useState(280)
   const [resultsHeight, setResultsHeight] = useState(180)
@@ -396,6 +409,14 @@ export function ChallengePlay({
     const frame = requestAnimationFrame(() => window.dispatchEvent(new Event("resize")))
     return () => cancelAnimationFrame(frame)
   }, [panels])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PSEUDO_FONT_KEY, String(pseudoFont))
+    } catch {
+      /* ignore */
+    }
+  }, [pseudoFont])
 
   useEffect(() => {
     let cancelled = false
@@ -1234,10 +1255,11 @@ export function ChallengePlay({
   const showPrompt = narrow || panels.prompt
   const showPseudo = languagePseudo && (narrow || panels.pseudo)
   const showPromptPanel = showPrompt || showPseudo
-  const showCases = showCanvas && !finished && !timedOut && (narrow || panels.cases)
+  const building = showCanvas && !finished && !timedOut
+  const showCases =
+    (building || languageStage) && !finished && !timedOut && (narrow || panels.cases)
   const leftOpen = showGuide || showCases
   const rightOpen = showPromptPanel
-  const building = showCanvas && !finished && !timedOut
   const hasResults =
     Boolean(cases) ||
     Boolean(note) ||
@@ -1268,27 +1290,31 @@ export function ChallengePlay({
     ["prompt", t("promptKicker")],
   ]
   if (languagePseudo) toggles.push(["pseudo", t("pseudocode")])
-  if (building) toggles.push(["cases", t("casesWord")])
+  if (building || languageStage) toggles.push(["cases", t("casesWord")])
 
   const casesPanel =
     showCases ? (
       <aside className="build-cases" aria-label={t("testCases")}>
-        <h3>{t("howToAdvance")}</h3>
-        {specCases.length > 0 ? (
-          <ul className="build-spec">
-            <li>{t("proveAll")}</li>
-            <li>{t("outputExact")}</li>
-            <li>{t("explainGate")}</li>
-            <li>{t("languageAfterCheck")}</li>
-            <li>{t("stayCheck")}</li>
-          </ul>
-        ) : (
-          <ul className="build-spec">
-            <li>{t("proveProgram")}</li>
-            <li>{t("noCaseThenLanguage")}</li>
-            <li>{t("explainAfterOpen")}</li>
-          </ul>
-        )}
+        {building ? (
+          <>
+            <h3>{t("howToAdvance")}</h3>
+            {specCases.length > 0 ? (
+              <ul className="build-spec">
+                <li>{t("proveAll")}</li>
+                <li>{t("outputExact")}</li>
+                <li>{t("explainGate")}</li>
+                <li>{t("languageAfterCheck")}</li>
+                <li>{t("stayCheck")}</li>
+              </ul>
+            ) : (
+              <ul className="build-spec">
+                <li>{t("proveProgram")}</li>
+                <li>{t("noCaseThenLanguage")}</li>
+                <li>{t("explainAfterOpen")}</li>
+              </ul>
+            )}
+          </>
+        ) : null}
         {specCases.length > 0 ? (
           <>
             <h3>{t("casesWord")}</h3>
@@ -1306,9 +1332,11 @@ export function ChallengePlay({
               ))}
             </ul>
           </>
+        ) : languageStage ? (
+          <p className="note">{t("languageNoteOpen")}</p>
         ) : null}
       </aside>
-    ) : null
+    ) : null}
 
   return (
     <div className="lab-challenge challenge-layout build-layout" data-phone={phonePane}>
@@ -1374,8 +1402,157 @@ export function ChallengePlay({
           />
         ) : null}
         <section className="build-center challenge-center" ref={centerRef}>
-          {building ? (
-            <div className="build-work">
+          {building || languageStage ? (
+            <div className={`build-work${languageStage ? " language-work" : ""}`}>
+              {languageStage ? (
+                <>
+                  <div className="build-work-head">
+                    <h2>{t("languageStage")}</h2>
+                    <label className="language-pick">
+                      <span className="visually-hidden">{t("foreignTitle")}</span>
+                      <select
+                        value={langId}
+                        onChange={(event) => {
+                          const next = event.target.value as ForeignLanguage
+                          langDirtyRef.current = true
+                          flushSave()
+                          setLangDrafts((current) => ({ ...current, [langId]: langSource }))
+                          setLangId(next)
+                          setLangSource(langDrafts[next] ?? LANGUAGE_STARTERS[next])
+                          setLangCases(null)
+                          setGrade(null)
+                          markLangDirty()
+                        }}
+                      >
+                        {FOREIGN_LANGUAGES.map((item) => (
+                          <option key={item} value={item}>
+                            {LANGUAGE_LABELS[item]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="language-field language-field-fill">
+                    <ForeignEditor
+                      language={langId}
+                      source={langSource}
+                      onChange={(next) => {
+                        setLangSource(next)
+                        setLangDrafts((current) => ({ ...current, [langId]: next }))
+                        markLangDirty()
+                      }}
+                      pasteBlocked={pasteBlocked}
+                      label={t("languagePaste")}
+                    />
+                  </div>
+                  {pasteBlocked ? <p className="note">{t("pasteBlockedNote")}</p> : null}
+                  <div className="build-actions">
+                    <button
+                      type="button"
+                      disabled={busy || langSource.trim() === ""}
+                      title={t("foreignCheckTitle")}
+                      onClick={() => void validateLanguageCode()}
+                    >
+                      {busy && langChecking ? t("foreignChecking") : t("validate")}
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy || langSource.trim() === "" || !canExecuteToday(account)}
+                      title={!canExecuteToday(account) ? t("executionsGone") : undefined}
+                      onClick={() => void executeLanguageCode()}
+                    >
+                      {busy && !langChecking && !langWaiting ? t("foreignRunning") : t("run")}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!langActive && !langWaiting}
+                      title={t("stopTitle")}
+                      onClick={() => {
+                        closeForeignSession()
+                        setBusy(false)
+                        resumeFocusWatch()
+                      }}
+                    >
+                      {t("stop")}
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy || langSource.trim() === ""}
+                      onClick={() => void proveLanguage()}
+                    >
+                      {t("prove")}
+                    </button>
+                    <span className="build-save-state" aria-live="polite">
+                      {autoState === "saving"
+                        ? t("saving")
+                        : autoState === "saved"
+                          ? t("saved")
+                          : autoState === "dirty"
+                            ? t("programUnsaved")
+                            : null}
+                    </span>
+                  </div>
+                  {note ? (
+                    <p className={langCases?.some((item) => !item.passed) ? "error" : "note"}>{note}</p>
+                  ) : null}
+                  {output ? <pre className="lab-output">{output}</pre> : null}
+                  {langWaiting ? (
+                    <div className="lab-input">
+                      <label>
+                        {t("yourAnswer")}
+                        <input
+                          value={langInput}
+                          onChange={(event) => setLangInput(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key !== "Enter") return
+                            event.preventDefault()
+                            event.stopPropagation()
+                            void sendLanguageInput(event)
+                          }}
+                          autoComplete="off"
+                          placeholder={t("emptyLineHint")}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title={t("emptyLineHint")}
+                        onClick={(event) => void sendLanguageInput(event)}
+                      >
+                        {t("send")}
+                      </button>
+                      <p className="note">{t("emptyLineHint")}</p>
+                    </div>
+                  ) : null}
+                  {grade != null ? (
+                    <p className={specCases.length === 0 || grade === 100 ? "note" : "error"}>
+                      {specCases.length === 0
+                        ? t("languageDelivered")
+                        : grade === 100
+                          ? t("languageGrade", { percent: grade })
+                          : t("languageGradePartial", {
+                              percent: grade,
+                              done: langCases?.filter((item) => item.passed).length ?? 0,
+                              total: langCases?.length ?? specCases.length,
+                            })}
+                    </p>
+                  ) : null}
+                  {langCases && langCases.length > 0 ? (
+                    <CaseResults
+                      rows={langCases}
+                      passedLabel={t("passed")}
+                      failedLabel={t("mismatch")}
+                      expectedLabel={t("expectedOutput")}
+                      yoursLabel={t("yourOutput")}
+                    />
+                  ) : null}
+                  {diagnosticsList}
+                  {error ? <p className="error">{error}</p> : null}
+                </>
+              ) : (
+              <>
               <div className="build-work-head">
                 <h2>{current === "construir" ? t("build") : t("check")}</h2>
                 {tools.length > 1 ? (
@@ -1561,6 +1738,8 @@ export function ChallengePlay({
                   {error ? <p className="error">{error}</p> : null}
                 </div>
               ) : null}
+              </>
+              )}
             </div>
           ) : (
             <div className="stage-panel challenge-stage-panel">
@@ -1695,176 +1874,6 @@ export function ChallengePlay({
                 </button>
               </>
             ) : null}
-            {!finished && !timedOut && current === "lenguaje" ? (
-              <div className="stage-form">
-                <h2>{t("languageStage")}</h2>
-                <p>
-                  {specCases.length === 0
-                    ? t("languageNoteOpen")
-                    : inInstalledApp()
-                      ? t("languageNoteApp")
-                      : t("languageNote")}
-                </p>
-                <label>
-                  {t("foreignTitle")}
-                  <select
-                    value={langId}
-                    onChange={(event) => {
-                      const next = event.target.value as ForeignLanguage
-                      langDirtyRef.current = true
-                      flushSave()
-                      setLangDrafts((current) => ({ ...current, [langId]: langSource }))
-                      setLangId(next)
-                      setLangSource(langDrafts[next] ?? LANGUAGE_STARTERS[next])
-                      setLangCases(null)
-                      setGrade(null)
-                      markLangDirty()
-                    }}
-                  >
-                    {FOREIGN_LANGUAGES.map((item) => (
-                      <option key={item} value={item}>
-                        {LANGUAGE_LABELS[item]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="language-field">
-                  <span>{t("languagePaste")}</span>
-                  <ForeignEditor
-                    language={langId}
-                    source={langSource}
-                    onChange={(next) => {
-                      setLangSource(next)
-                      setLangDrafts((current) => ({ ...current, [langId]: next }))
-                      markLangDirty()
-                    }}
-                    pasteBlocked={pasteBlocked}
-                    label={t("languagePaste")}
-                  />
-                </div>
-                {pasteBlocked ? <p className="note">{t("pasteBlockedNote")}</p> : null}
-                <div className="build-actions">
-                  <button
-                    type="button"
-                    disabled={busy || langSource.trim() === ""}
-                    title={t("foreignCheckTitle")}
-                    onClick={() => void validateLanguageCode()}
-                  >
-                    {busy && langChecking ? t("foreignChecking") : t("validate")}
-                  </button>
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={busy || langSource.trim() === "" || !canExecuteToday(account)}
-                    title={!canExecuteToday(account) ? t("executionsGone") : undefined}
-                    onClick={() => void executeLanguageCode()}
-                  >
-                    {busy && !langChecking && !langWaiting ? t("foreignRunning") : t("run")}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!langActive && !langWaiting}
-                    title={t("stopTitle")}
-                    onClick={() => {
-                      closeForeignSession()
-                      setBusy(false)
-                      resumeFocusWatch()
-                    }}
-                  >
-                    {t("stop")}
-                  </button>
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={busy || langSource.trim() === ""}
-                    onClick={() => void proveLanguage()}
-                  >
-                    {t("prove")}
-                  </button>
-                  <span className="build-save-state" aria-live="polite">
-                    {autoState === "saving"
-                      ? t("saving")
-                      : autoState === "saved"
-                        ? t("saved")
-                        : autoState === "dirty"
-                          ? t("programUnsaved")
-                          : null}
-                  </span>
-                </div>
-                {note && current === "lenguaje" ? (
-                  <p className={langCases?.some((item) => !item.passed) ? "error" : "note"}>{note}</p>
-                ) : null}
-                {output && current === "lenguaje" ? <pre className="lab-output">{output}</pre> : null}
-                {langWaiting ? (
-                  <div className="lab-input">
-                    <label>
-                      {t("yourAnswer")}
-                      <input
-                        value={langInput}
-                        onChange={(event) => setLangInput(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key !== "Enter") return
-                          event.preventDefault()
-                          event.stopPropagation()
-                          void sendLanguageInput(event)
-                        }}
-                        autoComplete="off"
-                        placeholder={t("emptyLineHint")}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      title={t("emptyLineHint")}
-                      onClick={(event) => void sendLanguageInput(event)}
-                    >
-                      {t("send")}
-                    </button>
-                    <p className="note">{t("emptyLineHint")}</p>
-                  </div>
-                ) : null}
-                {grade != null ? (
-                  <p className={specCases.length === 0 || grade === 100 ? "note" : "error"}>
-                    {specCases.length === 0
-                      ? t("languageDelivered")
-                      : grade === 100
-                        ? t("languageGrade", { percent: grade })
-                        : t("languageGradePartial", {
-                            percent: grade,
-                            done: langCases?.filter((item) => item.passed).length ?? 0,
-                            total: langCases?.length ?? specCases.length,
-                          })}
-                  </p>
-                ) : null}
-                {langCases && langCases.length > 0 ? (
-                  <CaseResults
-                    rows={langCases}
-                    passedLabel={t("passed")}
-                    failedLabel={t("mismatch")}
-                    expectedLabel={t("expectedOutput")}
-                    yoursLabel={t("yourOutput")}
-                  />
-                ) : null}
-                {specCases.length > 0 ? (
-                  <>
-                  <h3>{t("casesWord")}</h3>
-                  <ul className="case-list">
-                    {specCases.map((item) => (
-                      <li key={item.name}>
-                        <strong>{item.name}</strong>
-                        {item.inputs.length > 0 ? (
-                          <pre className="lab-output case-inputs">{item.inputs.join("\n")}</pre>
-                        ) : (
-                          <span>{t("noInputs")}</span>
-                        )}
-                        <pre className="lab-output">{item.expected_output}</pre>
-                      </li>
-                    ))}
-                  </ul>
-                  </>
-                ) : null}
-              </div>
-            ) : null}
             {!finished && !timedOut && current === "explicar" ? (
               <form
                 className="stage-form"
@@ -1923,8 +1932,45 @@ export function ChallengePlay({
               <section className="enunciado build-brief challenge-prompt challenge-pseudo">
                 {showPrompt ? promptBody : null}
                 {showPseudo && studentBuild ? (
-                  <div className={`enunciado-body challenge-pseudo-source${showPrompt ? "" : " challenge-pseudo-alone"}`}>
-                    <p className="enunciado-kicker">{t("pseudocode")}</p>
+                  <div
+                    className={`enunciado-body challenge-pseudo-source${showPrompt ? "" : " challenge-pseudo-alone"}`}
+                    style={{ ["--pseudo-font" as string]: `${pseudoFont}rem` }}
+                  >
+                    <div className="challenge-pseudo-head">
+                      <p className="enunciado-kicker">{t("pseudocode")}</p>
+                      <div className="pseudo-font-controls" role="group" aria-label={t("pseudoFontSize")}>
+                        <button
+                          type="button"
+                          disabled={pseudoFont <= PSEUDO_FONT_STEPS[0]}
+                          title={t("pseudoFontSmaller")}
+                          onClick={() =>
+                            setPseudoFont((current) => {
+                              const index = PSEUDO_FONT_STEPS.indexOf(
+                                current as (typeof PSEUDO_FONT_STEPS)[number],
+                              )
+                              return PSEUDO_FONT_STEPS[Math.max(0, index - 1)] ?? current
+                            })
+                          }
+                        >
+                          A−
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pseudoFont >= PSEUDO_FONT_STEPS[PSEUDO_FONT_STEPS.length - 1]}
+                          title={t("pseudoFontLarger")}
+                          onClick={() =>
+                            setPseudoFont((current) => {
+                              const index = PSEUDO_FONT_STEPS.indexOf(
+                                current as (typeof PSEUDO_FONT_STEPS)[number],
+                              )
+                              return PSEUDO_FONT_STEPS[Math.min(PSEUDO_FONT_STEPS.length - 1, index + 1)] ?? current
+                            })
+                          }
+                        >
+                          A+
+                        </button>
+                      </div>
+                    </div>
                     <p className="note">{t("languageTranscribeNote")}</p>
                     <SolutionCard solution={studentBuild} title={challenge.title} preferSource />
                   </div>
