@@ -1244,7 +1244,13 @@
 
 .challenge-pseudo .lab-code {
   max-height: none;
-  white-space: pre-wrap;
+  white-space: pre;
+  overflow: auto;
+}
+
+.challenge-pseudo .lab-gutter {
+  width: 2.4rem;
+  color: var(--muted);
 }
 
 .challenge-pseudo-source {

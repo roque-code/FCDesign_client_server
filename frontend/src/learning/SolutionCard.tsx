@@ -2,10 +2,12 @@ import { useMemo } from "react"
 
 import { type LabSolution } from "../api"
 import { Composer } from "../compose/Composer"
-import { spellText } from "../dialect"
+import { allKeywordDisplays, spellText } from "../dialect"
 import { LANGUAGE_LABELS, type ForeignLanguage } from "../foreign/keywords"
 import { useLocale, useT, type MessageKey } from "../i18n"
+import { keywordSet } from "../words"
 import { BlockWorkspace } from "./BlockWorkspace"
+import { HighlightedCode } from "./HighlightedCode"
 
 const TOOL_LABEL: Record<string, MessageKey> = {
   codigo: "writeCode",
@@ -25,15 +27,21 @@ export function SolutionCard({
   title,
   kicker = "yourBuild",
   preferSource = false,
+  keywords,
 }: {
   solution: LabSolution
   title: string
   kicker?: MessageKey
   preferSource?: boolean
+  keywords?: readonly string[]
 }) {
   const t = useT()
   const locale = useLocale()
   const label = TOOL_LABEL[solution.tool] ? t(TOOL_LABEL[solution.tool]) : solution.tool
+  const reserved = useMemo(
+    () => keywordSet([...(keywords ?? []), ...allKeywordDisplays()]),
+    [keywords],
+  )
   const incoming = useMemo(
     () => ({ name: title, source: solution.source, semicolons: true, token: 1 }),
     [title, solution.source],
@@ -90,7 +98,9 @@ export function SolutionCard({
           />
         </div>
       ) : null}
-      {showCode ? <pre className="lab-code">{spellText(locale, solution.source)}</pre> : null}
+      {showCode ? (
+        <HighlightedCode source={spellText(locale, solution.source)} reserved={reserved} />
+      ) : null}
       {solution.language && hasLanguage ? (
         <>
           <h2>{LANGUAGE_LABELS[solution.language.language as ForeignLanguage] ?? solution.language.language}</h2>

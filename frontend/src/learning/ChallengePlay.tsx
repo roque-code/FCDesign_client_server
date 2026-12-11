@@ -1764,7 +1764,13 @@ export function ChallengePlay({
                     {t("backToRoute")}
                   </button>
                 </article>
-                {attempt.solution ? <SolutionCard solution={attempt.solution} title={challenge.title} /> : null}
+                {attempt.solution ? (
+                  <SolutionCard
+                    solution={attempt.solution}
+                    title={challenge.title}
+                    keywords={[...keywords, ...stdlib]}
+                  />
+                ) : null}
               </div>
             ) : null}
             {finished ? (
@@ -1789,7 +1795,13 @@ export function ChallengePlay({
                     {t("backToRoute")}
                   </button>
                 </article>
-                {attempt.solution ? <SolutionCard solution={attempt.solution} title={challenge.title} /> : null}
+                {attempt.solution ? (
+                  <SolutionCard
+                    solution={attempt.solution}
+                    title={challenge.title}
+                    keywords={[...keywords, ...stdlib]}
+                  />
+                ) : null}
               </div>
             ) : null}
             {!finished && !timedOut && current === "comprender" ? (
@@ -1972,7 +1984,12 @@ export function ChallengePlay({
                       </div>
                     </div>
                     <p className="note">{t("languageTranscribeNote")}</p>
-                    <SolutionCard solution={studentBuild} title={challenge.title} preferSource />
+                    <SolutionCard
+                      solution={studentBuild}
+                      title={challenge.title}
+                      preferSource
+                      keywords={[...keywords, ...stdlib]}
+                    />
                   </div>
                 ) : null}
                 {timer}
