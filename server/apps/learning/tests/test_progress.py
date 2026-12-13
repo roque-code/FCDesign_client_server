@@ -489,6 +489,42 @@ def test_el_borrador_se_recupera_desde_un_intento_anterior(client) -> None:
     assert "anterior" in resumed["attempt"]["draft"]["source"]
 
 
+def test_terminar_acepta_comprobar_aunque_el_lienzo_quede_vacio(client) -> None:
+    """Tras Probar bien, un autoguardado sin bloques no debe bloquear Terminar."""
+    from apps.editor.models import EditorPreference
+    from apps.learning.models import WorkspaceSnapshot
+
+    created = register(client, email="lab-cerrar-sin-lienzo@ejemplo.test")
+    EditorPreference.objects.get_or_create(user_id=created.json()["id"])
+    started = _start(client, "Presentar un saludo")
+    attempt_id = started["attempt"]["id"]
+    _stage(client, attempt_id, "comprender", {"ack": True})
+    _stage(client, attempt_id, "razonar", {"text": "<-"})
+    source = (
+        'Algoritmo Laboratorio\n'
+        'Definir saludo Como Cadena;\n'
+        'saludo <- "hola";\n'
+        "Escribir saludo;\n"
+        "FinAlgoritmo\n"
+    )
+    checked = client.post(
+        f"/api/v1/learning/attempts/{attempt_id}/check/",
+        {"tool": "codigo", "source": source, "workspace": {}},
+        format="json",
+    )
+    assert checked.status_code == 200, checked.content
+    assert checked.json()["passed"] is True
+    # Simula el autoguardado que dejaba solo texto y lienzo vacío encima.
+    WorkspaceSnapshot.objects.create(
+        attempt_id=attempt_id,
+        schema_version=1,
+        blockly_json={},
+        pseudocode=source,
+    )
+    closed = _close(client, attempt_id)
+    assert closed["attempt"]["status"] == "completed"
+
+
 def test_un_reto_cerrado_no_se_reabre_con_un_intento_vacio(client) -> None:
     from django.contrib.auth import get_user_model
 

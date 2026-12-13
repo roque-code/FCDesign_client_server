@@ -440,15 +440,23 @@ def _check_source_attempt(user, attempt: ChallengeAttempt, source: str, tool: st
         _save_tree(attempt, imported.workspace, adapted)
         missing = _missing_blocks(imported.workspace, _required(attempt.challenge))
     else:
+        prior = _pick_build_snap(attempt)
+        kept = (
+            prior.blockly_json
+            if prior is not None and isinstance(prior.blockly_json, dict) and prior.blockly_json
+            else {}
+        )
         WorkspaceSnapshot.objects.create(
             attempt=attempt,
             schema_version=1,
-            blockly_json={},
+            blockly_json=kept,
             ast_dump="" if compiled.program is None else dump(compiled.program),
             pseudocode=source,
-            bindings=[],
+            bindings=list(prior.bindings)
+            if prior is not None and isinstance(prior.bindings, list) and kept
+            else [],
         )
-        missing = []
+        missing = _missing_blocks(kept, _required(attempt.challenge)) if kept else []
     errors = [item for item in compiled.diagnostics if item.severity == "error"]
     if compiled.program is None or errors:
         _remember(attempt, "comprobar", {"passed": False, "tool": tool})
@@ -1373,6 +1381,13 @@ def save_build(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
         text = source
         tree = ""
         bindings = []
+        # No pises un lienzo bueno con {} al autoguardar solo el texto.
+        if not workspace:
+            prior = _pick_build_snap(attempt)
+            if prior is not None and isinstance(prior.blockly_json, dict) and prior.blockly_json:
+                workspace = prior.blockly_json
+                tree = prior.ast_dump or ""
+                bindings = list(prior.bindings) if isinstance(prior.bindings, list) else []
         if workspace:
             adapted = adapt_workspace(workspace)
             tree = "" if adapted.program is None else dump(adapted.program)
@@ -1800,25 +1815,68 @@ def _language_runner():
     return run_source
 
 
+def _comprobar_outputs_match(attempt: ChallengeAttempt) -> bool:
+    """La última comprobación guardada sigue coincidiendo con los casos actuales."""
+    saved = _latest(attempt, "comprobar")
+    if not isinstance(saved, dict):
+        return False
+    answer = saved.get("answer")
+    if not isinstance(answer, dict) or answer.get("passed") is not True:
+        return False
+    cases = list(attempt.challenge.test_cases.order_by("position"))
+    if not cases:
+        return True
+    outputs = answer.get("outputs")
+    if not isinstance(outputs, list) or len(outputs) != len(cases):
+        return False
+    return all(
+        isinstance(outputs[index], str) and _same_output(outputs[index], case.expected_output)
+        for index, case in enumerate(cases)
+    )
+
+
+def _program_from_build_snap(snap: WorkspaceSnapshot, profile):
+    """Arma el programa desde el lienzo o, si falta, desde el pseudocódigo guardado."""
+    workspace = snap.blockly_json if isinstance(snap.blockly_json, dict) else {}
+    if workspace:
+        adapted = adapt_workspace(workspace)
+        errors = [item for item in adapted.diagnostics if item.severity == "error"]
+        if adapted.program is not None and not errors:
+            return adapted.program, adapted.source
+    text = snap.pseudocode or ""
+    if not text.strip() or _blank_pseudocode(text):
+        return None, ""
+    compiled = compile_source(text, profile)
+    errors = [item for item in compiled.diagnostics if item.severity == "error"]
+    if compiled.program is None or errors:
+        return None, text
+    return compiled.program, text
+
+
 def _build_matches_every_case(attempt: ChallengeAttempt) -> bool:
-    snap = attempt.snapshots.filter(schema_version=1).order_by("-created_at").first()
-    if snap is None or not isinstance(snap.blockly_json, dict):
+    """Al cerrar, no exige un lienzo Blockly si Comprobar ya pasó o hay pseudocódigo válido.
+
+    Antes solo miraba la última foto de bloques; un autoguardado con workspace vacío
+    dejaba al alumno en Explicar pero bloqueaba Terminar.
+    """
+    if _comprobar_outputs_match(attempt):
+        return True
+    snap = _pick_build_snap(attempt)
+    if snap is None:
         return False
-    workspace = snap.blockly_json
-    if _foreign_blocks(workspace, list(attempt.challenge.allowed_blocks)):
-        return False
-    if _missing_blocks(workspace, _required(attempt.challenge)):
-        return False
-    adapted = adapt_workspace(workspace)
-    errors = [item for item in adapted.diagnostics if item.severity == "error"]
-    if adapted.program is None or errors:
+    workspace = snap.blockly_json if isinstance(snap.blockly_json, dict) else {}
+    if workspace:
+        if _foreign_blocks(workspace, list(attempt.challenge.allowed_blocks)):
+            return False
+        if _missing_blocks(workspace, _required(attempt.challenge)):
+            return False
+    profile, _config = profile_for_user(attempt.user)
+    program, source = _program_from_build_snap(snap, profile)
+    if program is None:
         return False
     if not attempt.challenge.test_cases.exists():
         return True
-    profile, _config = profile_for_user(attempt.user)
-    return _every_case_passed(
-        _grade_cases(adapted.program, adapted.source, attempt.challenge, profile)
-    )
+    return _every_case_passed(_grade_cases(program, source, attempt.challenge, profile))
 
 
 def _execute(program, source: str, inputs: list[str], profile):
