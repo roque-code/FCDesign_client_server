@@ -176,8 +176,11 @@ export function ExamDesk({
       setNotices(notes.results)
       try {
         setCommunities((await api.communities()).results)
-      } catch {
+      } catch (caught) {
         setCommunities([])
+        setError(
+          caught instanceof ApiError ? translatedMessage(caught.message) : t("communitiesLoadError"),
+        )
       }
     } else {
       const [mine, notes] = await Promise.all([examMine(), examNotices()])
@@ -523,6 +526,16 @@ export function ExamDesk({
   )
 }
 
+function subjectWithGroups(
+  subjects: readonly SubjectSpec[],
+  communities: CommunitySummary[],
+  current: SubjectId,
+): SubjectId {
+  if (communities.some((item) => item.subject === current)) return current
+  const found = subjects.find((item) => communities.some((row) => row.subject === item.id))
+  return found?.id ?? current
+}
+
 function TeacherList({
   exams,
   communities,
@@ -553,8 +566,17 @@ function TeacherList({
   const [title, setTitle] = useState("")
   const groups = communities.filter((item) => item.subject === subject)
   useEffect(() => {
-    setCommunityId(groups[0]?.id ?? "")
-  }, [subject, communities])
+    // Si la materia actual no tiene grupos, pasa a una que sí los tenga.
+    const next = subjectWithGroups(subjects, communities, subject)
+    if (next !== subject) {
+      setSubject(next)
+      return
+    }
+    const matched = communities.filter((item) => item.subject === subject)
+    setCommunityId((current) =>
+      matched.some((item) => item.id === current) ? current : (matched[0]?.id ?? ""),
+    )
+  }, [subject, communities, subjects])
   return (
     <div className="exam-home">
       <div className="exam-toolbar">
@@ -609,6 +631,7 @@ function TeacherList({
           <label>
             {t("examsGroup")}
             <select value={communityId} onChange={(event) => setCommunityId(event.target.value)}>
+              <option value="">{t("pickGroup")}</option>
               {groups.map((item) => (
                 <option key={item.id} value={item.id}>{item.name}</option>
               ))}
@@ -626,6 +649,11 @@ function TeacherList({
             </select>
           </label>
         </div>
+        {communities.length === 0 ? (
+          <p className="note">{t("examsNoGroups")}</p>
+        ) : groups.length === 0 ? (
+          <p className="note">{t("examsNoGroups")}</p>
+        ) : null}
         <label>
           {t("examsTitleField")}
           <input value={title} onChange={(event) => setTitle(event.target.value)} />
@@ -811,6 +839,7 @@ function Editor({
               onChange({ ...exam, community_id: event.target.value, community_name: group?.name ?? "", student_ids: [] })
             }}
           >
+            <option value="">{t("pickGroup")}</option>
             {groups.map((item) => (
               <option key={item.id} value={item.id}>{item.name}</option>
             ))}
