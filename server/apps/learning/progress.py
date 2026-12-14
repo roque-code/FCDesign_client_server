@@ -437,7 +437,8 @@ def _check_source_attempt(user, attempt: ChallengeAttempt, source: str, tool: st
     imported = workspace_from_source(source, profile=profile)
     if imported.workspace is not None:
         adapted = adapt_workspace(imported.workspace)
-        _save_tree(attempt, imported.workspace, adapted)
+        # Conserva el texto del alumno (incl. Definir) y no el regenerado del lienzo.
+        _save_tree(attempt, imported.workspace, adapted, pseudocode=source)
         missing = _missing_blocks(imported.workspace, _required(attempt.challenge))
     else:
         prior = _pick_build_snap(attempt)
@@ -777,20 +778,20 @@ def _snap_quality(snap: WorkspaceSnapshot) -> int:
 
 
 def _pick_build_snap(attempt: ChallengeAttempt) -> WorkspaceSnapshot | None:
-    """Elige la foto de construcción con código o bloques reales, no la plantilla vacía."""
+    """Elige la foto más reciente con pseudocódigo real; si no hay, la de bloques.
+
+    Antes priorizaba lienzo+texto (score 3) sobre un autoguardado solo texto (score 2),
+    y una foto vieja tapaba el Definir y el código nuevos.
+    """
     rows = list(attempt.snapshots.filter(schema_version=1).order_by("-created_at", "-id"))
-    best: WorkspaceSnapshot | None = None
-    best_score = -1
     for snap in rows:
-        score = _snap_quality(snap)
-        if score < 0:
-            continue
-        if score > best_score:
-            best = snap
-            best_score = score
-            if best_score >= 3:
-                break
-    return best
+        text = snap.pseudocode or ""
+        if text.strip() and not _blank_pseudocode(text):
+            return snap
+    for snap in rows:
+        if isinstance(snap.blockly_json, dict) and snap.blockly_json:
+            return snap
+    return None
 
 
 def _prior_attempts(attempt: ChallengeAttempt):
@@ -1882,13 +1883,21 @@ def _execute(program, source: str, inputs: list[str], profile):
     return drive(interpreter.run(), inputs, (), interpreter.cells)
 
 
-def _save_tree(attempt: ChallengeAttempt, workspace: dict[str, Any], adapted) -> None:
+def _save_tree(
+    attempt: ChallengeAttempt,
+    workspace: dict[str, Any],
+    adapted,
+    *,
+    pseudocode: str | None = None,
+) -> None:
+    """Guarda el lienzo. Si viene pseudocode (modo código), no lo reemplaza por el del adaptador."""
+    text = adapted.source if pseudocode is None else pseudocode
     WorkspaceSnapshot.objects.create(
         attempt=attempt,
         schema_version=1,
         blockly_json=workspace,
         ast_dump="" if adapted.program is None else dump(adapted.program),
-        pseudocode=adapted.source,
+        pseudocode=text,
         bindings=[
             {"block_id": item.block_id, "line": item.line, "column": item.column}
             for item in adapted.bindings

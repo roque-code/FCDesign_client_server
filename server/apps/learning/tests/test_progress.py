@@ -393,6 +393,45 @@ def test_el_borrador_se_recupera_tras_agotarse_el_tiempo(client) -> None:
     assert again["attempt"]["language_draft"]["source"] == java
 
 
+def test_el_borrador_prefiere_el_texto_mas_reciente_aunque_sin_lienzo(client) -> None:
+    from apps.editor.models import EditorPreference
+    from apps.learning.models import WorkspaceSnapshot
+
+    created = register(client, email="lab-borrador-reciente@ejemplo.test")
+    EditorPreference.objects.get_or_create(user_id=created.json()["id"])
+    started = _start(client, "Presentar un saludo")
+    attempt_id = started["attempt"]["id"]
+    _stage(client, attempt_id, "comprender", {"ack": True})
+    _stage(client, attempt_id, "razonar", {"text": "<-"})
+    older = 'Algoritmo Laboratorio\nEscribir "viejo";\nFinAlgoritmo\n'
+    assert (
+        client.post(
+            f"/api/v1/learning/attempts/{attempt_id}/build/",
+            {"tool": "codigo", "source": older, "workspace": SALUDO},
+            format="json",
+        ).status_code
+        == 200
+    )
+    # Autoguardado posterior solo con texto (sin bloques): debe ganar al mostrar el borrador.
+    newer = (
+        "Algoritmo Laboratorio\n"
+        "Definir saludo Como Cadena;\n"
+        'saludo <- "nuevo";\n'
+        "Escribir saludo;\n"
+        "FinAlgoritmo\n"
+    )
+    WorkspaceSnapshot.objects.create(
+        attempt_id=attempt_id,
+        schema_version=1,
+        blockly_json={},
+        pseudocode=newer,
+    )
+    again = _start(client, "Presentar un saludo")
+    assert again["attempt"]["id"] == attempt_id
+    assert "Definir saludo" in again["attempt"]["draft"]["source"]
+    assert "nuevo" in again["attempt"]["draft"]["source"]
+
+
 def test_el_borrador_ignora_la_plantilla_vacia_posterior(client) -> None:
     from apps.editor.models import EditorPreference
     from apps.learning.models import ChallengeAttempt, WorkspaceSnapshot
