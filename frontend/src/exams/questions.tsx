@@ -93,7 +93,7 @@ export function QuestionEditor({ question, t, onChange }: EditorProps) {
             type="number"
             min={0.01}
             max={100}
-            step={0.5}
+            step={0.01}
             value={question.points}
             onChange={(event) => onChange({ ...question, points: Number(event.target.value) })}
           />
@@ -374,7 +374,7 @@ function CaseEditor({ payload, t, onChange }: { payload: ExamPayload; t: EditorP
               <input
                 type="number"
                 min={0.01}
-                step={0.5}
+                step={0.01}
                 value={item.points}
                 onChange={(event) => onChange({ ...payload, cases: cases.map((row, rowIndex) => (rowIndex === index ? { ...row, points: Number(event.target.value) } : row)) })}
               />
