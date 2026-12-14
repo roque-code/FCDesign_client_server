@@ -564,7 +564,7 @@ function TeacherList({
   const [format, setFormat] = useState("")
   const [text, setText] = useState("")
   const [title, setTitle] = useState("")
-  const groups = communities.filter((item) => item.subject === subject)
+  const groups = communities
   useEffect(() => {
     // Si la materia actual no tiene grupos, pasa a una que sí los tenga.
     const next = subjectWithGroups(subjects, communities, subject)
@@ -572,10 +572,11 @@ function TeacherList({
       setSubject(next)
       return
     }
-    const matched = communities.filter((item) => item.subject === subject)
-    setCommunityId((current) =>
-      matched.some((item) => item.id === current) ? current : (matched[0]?.id ?? ""),
-    )
+    setCommunityId((current) => {
+      if (communities.some((item) => item.id === current)) return current
+      const preferred = communities.find((item) => item.subject === subject)
+      return preferred?.id ?? communities[0]?.id ?? ""
+    })
   }, [subject, communities, subjects])
   return (
     <div className="exam-home">
@@ -622,7 +623,15 @@ function TeacherList({
         <div className="exam-inline">
           <label>
             {t("examsSubject")}
-            <select value={subject} onChange={(event) => setSubject(event.target.value as SubjectId)}>
+            <select
+              value={subject}
+              onChange={(event) => {
+                const next = event.target.value as SubjectId
+                setSubject(next)
+                const preferred = communities.find((item) => item.subject === next)
+                if (preferred) setCommunityId(preferred.id)
+              }}
+            >
               {subjects.map((item) => (
                 <option key={item.id} value={item.id}>{t(item.nameKey)}</option>
               ))}
@@ -630,10 +639,22 @@ function TeacherList({
           </label>
           <label>
             {t("examsGroup")}
-            <select value={communityId} onChange={(event) => setCommunityId(event.target.value)}>
+            <select
+              value={communityId}
+              onChange={(event) => {
+                const id = event.target.value
+                const group = communities.find((item) => item.id === id)
+                setCommunityId(id)
+                if (group && subjects.some((item) => item.id === group.subject)) {
+                  setSubject(group.subject as SubjectId)
+                }
+              }}
+            >
               <option value="">{t("pickGroup")}</option>
               {groups.map((item) => (
-                <option key={item.id} value={item.id}>{item.name}</option>
+                <option key={item.id} value={item.id}>
+                  {item.name} · {subjectName(t, item.subject)}
+                </option>
               ))}
             </select>
           </label>
@@ -649,11 +670,7 @@ function TeacherList({
             </select>
           </label>
         </div>
-        {communities.length === 0 ? (
-          <p className="note">{t("examsNoGroups")}</p>
-        ) : groups.length === 0 ? (
-          <p className="note">{t("examsNoGroups")}</p>
-        ) : null}
+        {communities.length === 0 ? <p className="note">{t("examsNoGroups")}</p> : null}
         <label>
           {t("examsTitleField")}
           <input value={title} onChange={(event) => setTitle(event.target.value)} />
@@ -782,7 +799,7 @@ function Editor({
   onDelete: () => void
   onExport: (format: "json" | "moodle" | "gift") => void
 }) {
-  const groups = communities.filter((item) => item.subject === exam.subject)
+  const groups = communities
   const [students, setStudents] = useState<Person[]>([])
   useEffect(() => {
     if (!exam.community_id) {
@@ -820,8 +837,18 @@ function Editor({
             value={exam.subject}
             onChange={(event) => {
               const subject = event.target.value
-              const group = communities.find((item) => item.subject === subject)
-              onChange({ ...exam, subject, community_id: group?.id ?? "", community_name: group?.name ?? "", student_ids: [] })
+              const current = communities.find((item) => item.id === exam.community_id)
+              const group =
+                current?.subject === subject
+                  ? current
+                  : communities.find((item) => item.subject === subject)
+              onChange({
+                ...exam,
+                subject,
+                community_id: group?.id ?? "",
+                community_name: group?.name ?? "",
+                student_ids: [],
+              })
             }}
           >
             {subjects.map((item) => (
@@ -836,12 +863,20 @@ function Editor({
             value={exam.community_id}
             onChange={(event) => {
               const group = groups.find((item) => item.id === event.target.value)
-              onChange({ ...exam, community_id: event.target.value, community_name: group?.name ?? "", student_ids: [] })
+              onChange({
+                ...exam,
+                community_id: event.target.value,
+                community_name: group?.name ?? "",
+                subject: group?.subject ?? exam.subject,
+                student_ids: [],
+              })
             }}
           >
             <option value="">{t("pickGroup")}</option>
             {groups.map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
+              <option key={item.id} value={item.id}>
+                {item.name} · {subjectName(t, item.subject)}
+              </option>
             ))}
           </select>
         </label>
