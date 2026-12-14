@@ -1815,24 +1815,13 @@ def _language_runner():
     return run_source
 
 
-def _comprobar_outputs_match(attempt: ChallengeAttempt) -> bool:
-    """La última comprobación guardada sigue coincidiendo con los casos actuales."""
+def _comprobar_already_passed(attempt: ChallengeAttempt) -> bool:
+    """Misma regla que desbloquea Explicar: Comprobar quedó en passed."""
     saved = _latest(attempt, "comprobar")
     if not isinstance(saved, dict):
         return False
     answer = saved.get("answer")
-    if not isinstance(answer, dict) or answer.get("passed") is not True:
-        return False
-    cases = list(attempt.challenge.test_cases.order_by("position"))
-    if not cases:
-        return True
-    outputs = answer.get("outputs")
-    if not isinstance(outputs, list) or len(outputs) != len(cases):
-        return False
-    return all(
-        isinstance(outputs[index], str) and _same_output(outputs[index], case.expected_output)
-        for index, case in enumerate(cases)
-    )
+    return isinstance(answer, dict) and answer.get("passed") is True
 
 
 def _program_from_build_snap(snap: WorkspaceSnapshot, profile):
@@ -1854,12 +1843,12 @@ def _program_from_build_snap(snap: WorkspaceSnapshot, profile):
 
 
 def _build_matches_every_case(attempt: ChallengeAttempt) -> bool:
-    """Al cerrar, no exige un lienzo Blockly si Comprobar ya pasó o hay pseudocódigo válido.
+    """Al cerrar, respeta un Comprobar ya aprobado; si no, revalida con pseudo o lienzo.
 
     Antes solo miraba la última foto de bloques; un autoguardado con workspace vacío
     dejaba al alumno en Explicar pero bloqueaba Terminar.
     """
-    if _comprobar_outputs_match(attempt):
+    if _comprobar_already_passed(attempt):
         return True
     snap = _pick_build_snap(attempt)
     if snap is None:

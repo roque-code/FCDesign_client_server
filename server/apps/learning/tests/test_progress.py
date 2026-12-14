@@ -493,6 +493,7 @@ def test_terminar_acepta_comprobar_aunque_el_lienzo_quede_vacio(client) -> None:
     """Tras Probar bien, un autoguardado sin bloques no debe bloquear Terminar."""
     from apps.editor.models import EditorPreference
     from apps.learning.models import WorkspaceSnapshot
+    from apps.learning.progress import _remember
 
     created = register(client, email="lab-cerrar-sin-lienzo@ejemplo.test")
     EditorPreference.objects.get_or_create(user_id=created.json()["id"])
@@ -520,6 +521,24 @@ def test_terminar_acepta_comprobar_aunque_el_lienzo_quede_vacio(client) -> None:
         schema_version=1,
         blockly_json={},
         pseudocode=source,
+    )
+    closed = _close(client, attempt_id)
+    assert closed["attempt"]["status"] == "completed"
+
+    # Intento ya cerrado: otro alumno con solo passed=True y sin outputs también cierra.
+    other = register(client, email="lab-cerrar-solo-passed@ejemplo.test")
+    EditorPreference.objects.get_or_create(user_id=other.json()["id"])
+    started = _start(client, "Presentar un saludo")
+    attempt_id = started["attempt"]["id"]
+    _stage(client, attempt_id, "comprender", {"ack": True})
+    _stage(client, attempt_id, "razonar", {"text": "<-"})
+    attempt = ChallengeAttempt.objects.get(pk=attempt_id)
+    _remember(attempt, "comprobar", {"passed": True, "tool": "codigo"})
+    WorkspaceSnapshot.objects.create(
+        attempt_id=attempt_id,
+        schema_version=1,
+        blockly_json={},
+        pseudocode="Algoritmo Laboratorio\nFinAlgoritmo\n",
     )
     closed = _close(client, attempt_id)
     assert closed["attempt"]["status"] == "completed"
