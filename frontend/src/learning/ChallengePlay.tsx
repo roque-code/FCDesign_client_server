@@ -243,9 +243,10 @@ export function ChallengePlay({
   const [labRun, setLabRun] = useState<LabRun | null>(null)
   const [runInput, setRunInput] = useState("")
   const [playing, setPlaying] = useState(false)
-  const [prefs, setPrefs] = useState<Pick<Preferences, "require_semicolons" | "index_base">>({
+  const [prefs, setPrefs] = useState<Pick<Preferences, "require_semicolons" | "index_base" | "theme">>({
     require_semicolons: true,
     index_base: 1,
+    theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
   })
   const [diagramIncoming, setDiagramIncoming] = useState<DiagramRequest | null>(null)
   const [guideWidth, setGuideWidth] = useState(() => sideWidth(0.22, 220, 320))
@@ -468,6 +469,7 @@ export function ChallengePlay({
                 setPrefs({
                   require_semicolons: preference.require_semicolons,
                   index_base: preference.index_base === 0 ? 0 : 1,
+                  theme: preference.theme === "dark" ? "dark" : "light",
                 })
                 setDiagramIncoming({
                   name: result.challenge.title,
@@ -520,6 +522,7 @@ export function ChallengePlay({
         setPrefs({
           require_semicolons: result.require_semicolons,
           index_base: result.index_base === 0 ? 0 : 1,
+          theme: result.theme === "dark" ? "dark" : "light",
         })
       },
       () => undefined,
@@ -1578,7 +1581,7 @@ export function ChallengePlay({
                     keywords={keywords}
                     stdlib={stdlib}
                     indentSize={4}
-                    theme="light"
+                    theme={prefs.theme}
                     jump={null}
                     breakpoints={[]}
                     currentLine={null}
