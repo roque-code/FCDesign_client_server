@@ -411,6 +411,13 @@ export type LabPathChallenge = {
   max_attempts?: number | null
   in_progress?: boolean
   score?: number | null
+  can_reopen_focus?: boolean
+}
+
+export type LabFocusReopen = {
+  challenge_id: string
+  challenge_title: string
+  attempt_id: string
 }
 
 export type LabRosterStudent = {
@@ -423,6 +430,7 @@ export type LabRosterStudent = {
   points: number
   rank: number
   last_activity: string | null
+  focus_reopen?: LabFocusReopen | null
 }
 
 export type LabRosterCommunity = {
@@ -478,6 +486,7 @@ export type LabMemberWork = {
     elapsed_seconds: number | null
     finished_at: string | null
     focus?: FocusReport | null
+    can_reopen_focus?: boolean
     reflection: string | null
     prediction: { answer: string; is_correct: boolean } | null
     answer: { label: string; value: string }[]
@@ -486,6 +495,7 @@ export type LabMemberWork = {
     language?: LabLanguage | null
     cases: { name: string; passed: boolean; output: string }[]
   } | null
+  seconds_left?: number | null
 }
 
 export type LabWeights = {
@@ -1371,6 +1381,11 @@ export const api = {
     request<LabMemberWork>(
       `/api/v1/learning/roster/${userId}/challenges/${challengeId}/${pathId ? `?path_id=${encodeURIComponent(pathId)}` : ""}`,
     ),
+  labReopenFocus: (userId: number, challengeId: string, pathId?: string) =>
+    request<LabMemberWork>(`/api/v1/learning/roster/${userId}/challenges/${challengeId}/reopen/`, {
+      method: "POST",
+      body: JSON.stringify(pathId ? { path_id: pathId } : {}),
+    }),
   startAttempt: (challengeId: string, pathId?: string) =>
     request<LabSession>(`/api/v1/learning/challenges/${challengeId}/attempts/`, {
       method: "POST",

@@ -1829,7 +1829,15 @@
   gap: 0.55rem;
 }
 
-.roster-list button {
+.roster-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.45rem;
+  align-items: stretch;
+}
+
+.roster-list .roster-open,
+.roster-list > li > button:only-child {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0.8rem;
@@ -1842,8 +1850,15 @@
   box-shadow: none;
 }
 
-.roster-list button:hover {
+.roster-list .roster-open:hover,
+.roster-list > li > button:only-child:hover {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.roster-reopen {
+  align-self: center;
+  white-space: nowrap;
+  padding: 0.55rem 0.75rem;
 }
 
 .roster-avatar {

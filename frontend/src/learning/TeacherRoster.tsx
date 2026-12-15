@@ -3,10 +3,12 @@ import { useEffect, useState } from "react"
 import {
   ApiError,
   api,
+  type LabFocusReopen,
   type LabMemberProgress,
   type LabMemberWork,
   type LabRosterCommunity,
   type LabRosterRoute,
+  type LabRosterStudent,
 } from "../api"
 import { spellText } from "../dialect"
 import { FocusSummary } from "../focus/FocusWatch"
@@ -66,16 +68,21 @@ function StudentWork({
   work,
   points,
   rank,
+  busy,
+  onReopen,
 }: {
   work: LabMemberWork
   points: number
   rank: number
+  busy: boolean
+  onReopen: () => void
 }) {
   const t = useT()
   const locale = useLocale()
   const { challenge, attempt } = work
   const finished = attempt?.status === "completed"
   const timedOut = attempt?.status === "abandoned"
+  const canReopen = attempt?.can_reopen_focus === true
   const readSource = challenge.activity_type === "predict" ? challenge.task.source ?? "" : ""
   return (
     <div className="review-sheet">
@@ -126,6 +133,13 @@ function StudentWork({
             {attempt.summary ? <p>{attempt.summary}</p> : null}
             {timedOut && attempt.elapsed_seconds != null ? <p>{t("usedTime", { time: formatClock(attempt.elapsed_seconds) })}</p> : null}
             {timedOut && attempt.finished_at ? <p>{formatWhen(attempt.finished_at, locale)}</p> : null}
+            {canReopen ? (
+              <div className="roster-actions">
+                <button type="button" title={t("reopenFocusTitle")} onClick={onReopen} disabled={busy}>
+                  {t("reopenFocus")}
+                </button>
+              </div>
+            ) : null}
           </article>
           {attempt.solution ? (
             <SolutionCard solution={attempt.solution} title={challenge.title} kicker="studentBuild" />
@@ -215,8 +229,15 @@ export function TeacherRoster() {
   const [opened, setOpened] = useState<{ routeId: string; detail: LabMemberProgress } | null>(null)
   const [review, setReview] = useState<LabMemberWork | null>(null)
   const [error, setError] = useState("")
+  const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
   const [expandedRoutes, setExpandedRoutes] = useState<Record<string, boolean>>({})
+
+  async function refreshRoster() {
+    const roster = await api.labRoster()
+    setRoutes(roster.routes)
+    setCommunities(roster.communities)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -238,6 +259,7 @@ export function TeacherRoster() {
   async function downloadProgress(route: LabRosterRoute, community: string) {
     setBusy(true)
     setError("")
+    setNote("")
     try {
       const csv = await api.labProgressCsv(route.id, locale, community)
       const body = csv.charCodeAt(0) === 0xfeff ? csv : `\ufeff${csv}`
@@ -252,6 +274,7 @@ export function TeacherRoster() {
   async function openPerson(userId: number, routeId: string) {
     setBusy(true)
     setError("")
+    setNote("")
     setReview(null)
     try {
       setOpened({ routeId, detail: await api.labMember(userId) })
@@ -265,10 +288,60 @@ export function TeacherRoster() {
   async function openWork(userId: number, challengeId: string) {
     setBusy(true)
     setError("")
+    setNote("")
     try {
       setReview(await api.labMemberWork(userId, challengeId, opened?.routeId))
     } catch (caught) {
       setError(messageOf(caught, t("rosterLoadError")))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function reopenNote(result: LabMemberWork): string {
+    if (result.seconds_left != null) {
+      return t("reopenFocusDone", { time: formatClock(result.seconds_left) })
+    }
+    return t("reopenFocusDoneOpen")
+  }
+
+  async function reopenFocus(userId: number, challengeId: string, target?: LabFocusReopen) {
+    setBusy(true)
+    setError("")
+    setNote("")
+    try {
+      const result = await api.labReopenFocus(userId, challengeId, opened?.routeId)
+      await refreshRoster()
+      if (opened) {
+        setOpened({ routeId: opened.routeId, detail: await api.labMember(userId) })
+      }
+      if (review?.challenge.id === challengeId) {
+        setReview(result)
+      }
+      setNote(
+        target
+          ? `${target.challenge_title}: ${reopenNote(result)}`
+          : reopenNote(result),
+      )
+    } catch (caught) {
+      setError(messageOf(caught, t("reopenFocusError")))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function reopenFromList(student: LabRosterStudent, routeId: string) {
+    const target = student.focus_reopen
+    if (!target) return
+    setBusy(true)
+    setError("")
+    setNote("")
+    try {
+      const result = await api.labReopenFocus(student.id, target.challenge_id, routeId)
+      await refreshRoster()
+      setNote(`${student.display_name} · ${target.challenge_title}: ${reopenNote(result)}`)
+    } catch (caught) {
+      setError(messageOf(caught, t("reopenFocusError")))
     } finally {
       setBusy(false)
     }
@@ -345,8 +418,15 @@ export function TeacherRoster() {
         </section>
         <main className="lab-main">
           {error ? <p className="error">{error}</p> : null}
+          {note ? <p className="note">{note}</p> : null}
           {review ? (
-            <StudentWork work={review} points={opened.detail.person.points} rank={opened.detail.person.rank} />
+            <StudentWork
+              work={review}
+              points={opened.detail.person.points}
+              rank={opened.detail.person.rank}
+              busy={busy}
+              onReopen={() => void reopenFocus(opened.detail.person.id, review.challenge.id)}
+            />
           ) : null}
           {!review && path == null ? <p className="roster-empty">{t("noSuchPath")}</p> : null}
           {!review && path && path.total > 0 ? (
@@ -418,6 +498,16 @@ export function TeacherRoster() {
                           </div>
                           <div className="roster-actions">
                             <span className={`roster-state roster-state-${item.state}`}>{STATE[item.state] ? t(STATE[item.state]) : item.state}</span>
+                            {item.can_reopen_focus ? (
+                              <button
+                                type="button"
+                                title={t("reopenFocusTitle")}
+                                onClick={() => void reopenFocus(opened.detail.person.id, item.id)}
+                                disabled={busy}
+                              >
+                                {t("reopenFocus")}
+                              </button>
+                            ) : null}
                             <button type="button" onClick={() => void openWork(opened.detail.person.id, item.id)} disabled={busy}>
                               {t("seeWord")}
                             </button>
@@ -509,6 +599,7 @@ export function TeacherRoster() {
       </section>
       <main className="lab-main roster-routes">
         {error ? <p className="error">{error}</p> : null}
+        {note ? <p className="note">{note}</p> : null}
         {visible && visible.length > 0 ? (
           <TeacherBoard routes={visible} busy={busy} onOpen={(userId, routeId) => void openPerson(userId, routeId)} />
         ) : null}
@@ -582,9 +673,15 @@ export function TeacherRoster() {
                 <ul id={studentsId} className="roster-list">
                   {route.students.map((student) => {
                     const studentDone = percent(student.completed, student.total)
+                    const reopen = student.focus_reopen
                     return (
-                      <li key={student.id}>
-                        <button type="button" onClick={() => void openPerson(student.id, route.id)} disabled={busy}>
+                      <li key={student.id} className={reopen ? "roster-row" : undefined}>
+                        <button
+                          type="button"
+                          className="roster-open"
+                          onClick={() => void openPerson(student.id, route.id)}
+                          disabled={busy}
+                        >
                           <span className="roster-avatar" aria-hidden="true">
                             {initialOf(student.display_name, locale)}
                           </span>
@@ -614,6 +711,17 @@ export function TeacherRoster() {
                             <span>{t("placeRank", { rank: student.rank })}</span>
                           </span>
                         </button>
+                        {reopen ? (
+                          <button
+                            type="button"
+                            className="roster-reopen"
+                            title={t("reopenFocusFor", { title: reopen.challenge_title })}
+                            onClick={() => void reopenFromList(student, route.id)}
+                            disabled={busy}
+                          >
+                            {t("reopenFocus")}
+                          </button>
+                        ) : null}
                       </li>
                     )
                   })}

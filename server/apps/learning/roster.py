@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.db.models import Count, Max
+from django.utils import timezone
 
 from apps.accounts.models import Profile
 from apps.accounts.services import standing_of
+from apps.classroom.focus import focus_start
 from apps.classroom.models import Membership
+from apps.classroom.services import focus_rules
 from apps.learning.models import (
     Challenge,
     ChallengeAttempt,
@@ -23,6 +28,7 @@ from apps.learning.progress import (
     _path_grade,
     _path_scope,
     _public_challenge,
+    _seconds_left,
     _sequence,
     _solution,
     can_see_path,
@@ -100,6 +106,84 @@ def _person(
         "communities": communities,
         "routes": [{"id": str(path.id), "name": path.name} for path in visible_paths(user)],
     }
+
+
+def _can_reopen_focus(attempt: ChallengeAttempt) -> bool:
+    if attempt.status != ChallengeAttempt.ABANDONED:
+        return False
+    focus = attempt.focus
+    if not isinstance(focus, dict) or focus.get("auto_submitted") is not True:
+        return False
+    limit = attempt.challenge.time_limit_seconds
+    used = attempt.elapsed_seconds or 0
+    if isinstance(limit, int) and limit > 0 and used >= limit:
+        return False
+    return True
+
+
+def _focus_reopen_row(attempt: ChallengeAttempt) -> dict[str, object]:
+    return {
+        "challenge_id": str(attempt.challenge_id),
+        "challenge_title": attempt.challenge.title,
+        "attempt_id": str(attempt.id),
+    }
+
+
+def _route_focus_reopen(path, user_ids: list[int]) -> dict[int, dict[str, object]]:
+    """Último intento reactivable por salida automática, por alumno en esta ruta."""
+    if not user_ids:
+        return {}
+    offered = {item.id for item in _sequence(path)}
+    withdrawn = set(
+        PathEntry.objects.filter(
+            path=path, withdrawn=True, challenge__is_published=True
+        ).values_list("challenge_id", flat=True)
+    )
+    relevant = offered | withdrawn
+    if not relevant:
+        return {}
+    rows = (
+        ChallengeAttempt.objects.filter(
+            user_id__in=user_ids,
+            challenge_id__in=relevant,
+            status=ChallengeAttempt.ABANDONED,
+        )
+        .filter(_path_scope(path))
+        .select_related("challenge")
+        .order_by("-started_at")
+    )
+    found: dict[int, dict[str, object]] = {}
+    for attempt in rows:
+        if attempt.user_id in found:
+            continue
+        if _can_reopen_focus(attempt):
+            found[attempt.user_id] = _focus_reopen_row(attempt)
+    return found
+
+
+def _member_focus_reopen(member, path, challenge_ids: list[str]) -> set[str]:
+    if not challenge_ids:
+        return set()
+    rows = (
+        ChallengeAttempt.objects.filter(
+            user=member,
+            challenge_id__in=challenge_ids,
+            status=ChallengeAttempt.ABANDONED,
+        )
+        .filter(_path_scope(path))
+        .select_related("challenge")
+        .order_by("-started_at")
+    )
+    seen: set[str] = set()
+    reopenable: set[str] = set()
+    for attempt in rows:
+        key = str(attempt.challenge_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        if _can_reopen_focus(attempt):
+            reopenable.add(key)
+    return reopenable
 
 
 def _route_activity(path, user_ids: list[int]) -> dict[int, dict[str, object]]:
@@ -183,6 +267,7 @@ def roster_payload(teacher) -> dict[str, object]:
                     "points": standing["points"],
                     "rank": standing["rank"],
                     "last_activity": None,
+                    "focus_reopen": None,
                 }
             )
     routes: list[dict[str, object]] = []
@@ -194,13 +279,16 @@ def roster_payload(teacher) -> dict[str, object]:
         bucket.pop("position")
         students = bucket["students"]
         assert isinstance(students, list)
-        activity = _route_activity(path, [int(item["id"]) for item in students])
+        user_ids = [int(item["id"]) for item in students]
+        activity = _route_activity(path, user_ids)
+        reopen = _route_focus_reopen(path, user_ids)
         for student in students:
             assert isinstance(student, dict)
             row = activity.get(student["id"], {})
             student["completed"] = row.get("completed", 0)
             student["total"] = row.get("total", 0)
             student["last_activity"] = row.get("last_activity")
+            student["focus_reopen"] = reopen.get(student["id"])
         routes.append(bucket)
     return {"routes": routes, "communities": _community_choices(teacher)}
 
@@ -224,6 +312,14 @@ def _scored_path(member, path) -> dict[str, object]:
     payload = path_payload(member, path)
     challenges = payload["challenges"]
     assert isinstance(challenges, list)
+    reopenable = _member_focus_reopen(
+        member,
+        path,
+        [str(item["id"]) for item in challenges if isinstance(item, dict) and "id" in item],
+    )
+    for item in challenges:
+        if isinstance(item, dict):
+            item["can_reopen_focus"] = str(item.get("id")) in reopenable
     done = sum(
         1 for item in challenges if isinstance(item, dict) and item.get("state") == "completed"
     )
@@ -296,6 +392,70 @@ def member_work(teacher, user_id: int, challenge_id, path_id: object = None) -> 
     }
 
 
+def reopen_focus_attempt(
+    teacher, user_id: int, challenge_id, path_id: object = None
+) -> dict[str, object]:
+    """Reabre un intento cerrado por salir de pantalla, solo con el tiempo restante."""
+    _require_teacher(teacher)
+    if user_id not in set(_member_ids(teacher)):
+        raise DomainError("No se encontró a esa persona.", code=NOT_FOUND, status_code=404)
+    member = get_user_model().objects.select_related("profile").get(pk=user_id)
+    try:
+        challenge = Challenge.objects.select_related("unit__concept", "unit__path").get(
+            pk=challenge_id, is_published=True
+        )
+    except Challenge.DoesNotExist as exc:
+        raise DomainError("No se encontró el reto.", code=NOT_FOUND, status_code=404) from exc
+    path = _work_path(member, challenge, path_id)
+    rows = ChallengeAttempt.objects.filter(user=member, challenge=challenge)
+    if path is not None:
+        rows = rows.filter(_path_scope(path))
+    attempt = rows.select_related("challenge").order_by("-started_at").first()
+    if attempt is None:
+        raise DomainError("No hay intento para reactivar.", code=NOT_FOUND, status_code=404)
+    if attempt.status == ChallengeAttempt.OPEN:
+        raise DomainError("Ese intento ya está abierto.", code="conflict", status_code=409)
+    if not _can_reopen_focus(attempt):
+        limit = attempt.challenge.time_limit_seconds
+        used = attempt.elapsed_seconds or 0
+        if (
+            attempt.status == ChallengeAttempt.ABANDONED
+            and isinstance(attempt.focus, dict)
+            and attempt.focus.get("auto_submitted") is True
+            and isinstance(limit, int)
+            and limit > 0
+            and used >= limit
+        ):
+            raise DomainError("Ya no queda tiempo en ese intento.", code="conflict", status_code=409)
+        raise DomainError(
+            "Solo se puede reactivar un intento cerrado por salir de la plataforma.",
+            code="conflict",
+            status_code=409,
+        )
+    used = attempt.elapsed_seconds or 0
+    attempt.status = ChallengeAttempt.OPEN
+    attempt.finished_at = None
+    attempt.started_at = timezone.now() - timedelta(seconds=used)
+    attempt.elapsed_seconds = None
+    attempt.summary = ""
+    attempt.focus = focus_start(focus_rules(member))
+    attempt.save(
+        update_fields=[
+            "status",
+            "finished_at",
+            "started_at",
+            "elapsed_seconds",
+            "summary",
+            "focus",
+        ]
+    )
+    return {
+        "challenge": _public_challenge(challenge),
+        "attempt": _attempt_work(challenge, attempt),
+        "seconds_left": _seconds_left(attempt),
+    }
+
+
 def _work_path(member, challenge: Challenge, path_id: object) -> LearningPath | None:
     if path_id is None or path_id == "":
         return None
@@ -352,6 +512,7 @@ def _attempt_work(challenge: Challenge, attempt: ChallengeAttempt) -> dict[str, 
         "elapsed_seconds": attempt.elapsed_seconds,
         "finished_at": None if attempt.finished_at is None else attempt.finished_at.isoformat(),
         "focus": _focus_of(attempt),
+        "can_reopen_focus": _can_reopen_focus(attempt),
         "reflection": reflection,
         "prediction": (
             None

@@ -424,3 +424,91 @@ def test_el_docente_ve_el_pseudocodigo_autoguardado_sin_probar():
     assert body["solution"]["draft"] is True
     assert "avance parcial" in body["solution"]["source"]
     assert body["source"] == source or "avance parcial" in body["source"]
+
+
+def test_el_docente_reactiva_intento_cerrado_por_salida():
+    teacher = _teacher("profe-reactivar@ejemplo.test", "Profe Reactivar")
+    student = APIClient()
+    created = register(student, email="reactivar-salida@ejemplo.test", display_name="Reactivar Salida")
+    student_id = created.json()["id"]
+    community = teacher.post("/api/v1/communities/", {"name": "Grupo reactivar"}, format="json")
+    assert community.status_code == 201, community.content
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{community.json()['id']}/members/",
+            {"user_id": student_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    challenge = Challenge.objects.get(title="Presentar un saludo", is_published=True)
+    challenge.time_limit_seconds = 600
+    challenge.save(update_fields=["time_limit_seconds"])
+    user = get_user_model().objects.get(pk=student_id)
+    attempt = ChallengeAttempt.objects.create(
+        user=user,
+        challenge=challenge,
+        status=ChallengeAttempt.ABANDONED,
+        score=20,
+        summary="Se entregó automáticamente al salir de la plataforma.",
+        finished_at=timezone.now(),
+        elapsed_seconds=120,
+        focus={"watched": True, "auto_submitted": True, "exits": 3, "limit": 3},
+    )
+    roster = teacher.get("/api/v1/learning/roster/")
+    assert roster.status_code == 200, roster.content
+    route = next(item for item in roster.json()["routes"] if item["name"] == "Fundamentos")
+    person = next(item for item in route["students"] if item["id"] == student_id)
+    assert person["focus_reopen"]["challenge_id"] == str(challenge.id)
+    assert person["focus_reopen"]["challenge_title"] == challenge.title
+
+    progress = teacher.get(f"/api/v1/learning/roster/{student_id}/")
+    assert progress.status_code == 200, progress.content
+    path = next(item for item in progress.json()["paths"] if item["name"] == "Fundamentos")
+    row = next(item for item in path["challenges"] if item["id"] == str(challenge.id))
+    assert row["can_reopen_focus"] is True
+
+    work = teacher.get(f"/api/v1/learning/roster/{student_id}/challenges/{challenge.id}/")
+    assert work.status_code == 200, work.content
+    assert work.json()["attempt"]["can_reopen_focus"] is True
+
+    reopened = teacher.post(
+        f"/api/v1/learning/roster/{student_id}/challenges/{challenge.id}/reopen/",
+        {"path_id": path["id"]},
+        format="json",
+    )
+    assert reopened.status_code == 200, reopened.content
+    body = reopened.json()
+    assert body["attempt"]["status"] == "open"
+    assert body["attempt"]["summary"] == ""
+    assert body["attempt"]["can_reopen_focus"] is False
+    assert body["seconds_left"] is not None and body["seconds_left"] <= 480
+    assert body["seconds_left"] >= 470
+    attempt.refresh_from_db()
+    assert attempt.status == ChallengeAttempt.OPEN
+    assert attempt.finished_at is None
+    assert attempt.elapsed_seconds is None
+    assert attempt.focus.get("auto_submitted") is False
+
+    again = teacher.post(
+        f"/api/v1/learning/roster/{student_id}/challenges/{challenge.id}/reopen/",
+        {"path_id": path["id"]},
+        format="json",
+    )
+    assert again.status_code == 409
+
+    attempt.status = ChallengeAttempt.ABANDONED
+    attempt.finished_at = timezone.now()
+    attempt.elapsed_seconds = 600
+    attempt.focus = {"watched": True, "auto_submitted": True, "exits": 3, "limit": 3}
+    attempt.summary = "Se entregó automáticamente al salir de la plataforma."
+    attempt.save(
+        update_fields=["status", "finished_at", "elapsed_seconds", "focus", "summary"]
+    )
+    spent = teacher.post(
+        f"/api/v1/learning/roster/{student_id}/challenges/{challenge.id}/reopen/",
+        {"path_id": path["id"]},
+        format="json",
+    )
+    assert spent.status_code == 409
+    assert "tiempo" in spent.json()["error"]["message"].casefold()

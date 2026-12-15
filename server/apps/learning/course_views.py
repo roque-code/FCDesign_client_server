@@ -20,7 +20,7 @@ from apps.learning.progress import (
     start_attempt,
     submit_language,
 )
-from apps.learning.roster import member_progress, member_work, roster_payload
+from apps.learning.roster import member_progress, member_work, reopen_focus_attempt, roster_payload
 
 
 class RosterView(APIView):
@@ -56,6 +56,19 @@ class MemberWorkView(APIView):
                 user_id,
                 challenge_id,
                 request.query_params.get("path_id"),
+            )
+        )
+
+
+class MemberReopenView(APIView):
+    def post(self, request: Request, user_id: int, challenge_id) -> Response:
+        data = object_body(request.data)
+        return Response(
+            reopen_focus_attempt(
+                current_user(request),
+                user_id,
+                challenge_id,
+                data.get("path_id", request.query_params.get("path_id")),
             )
         )
 

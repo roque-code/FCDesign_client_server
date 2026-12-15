@@ -27,6 +27,7 @@ from apps.learning.course_views import (
     AttemptStartView,
     ChallengeDetailView,
     MemberProgressView,
+    MemberReopenView,
     MemberWorkView,
     PathsView,
     PathView,
@@ -102,6 +103,11 @@ urlpatterns = [
         "learning/roster/<int:user_id>/challenges/<uuid:challenge_id>/",
         MemberWorkView.as_view(),
         name="learning-member-work",
+    ),
+    path(
+        "learning/roster/<int:user_id>/challenges/<uuid:challenge_id>/reopen/",
+        MemberReopenView.as_view(),
+        name="learning-member-reopen",
     ),
     path(
         "learning/challenges/<uuid:challenge_id>/",
