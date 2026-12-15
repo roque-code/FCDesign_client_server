@@ -64,18 +64,59 @@ function routesOf(routes: LabRosterRoute[], community: string): LabRosterRoute[]
     .filter((route) => route.students.length > 0)
 }
 
+function TimeAdjustControls({
+  title,
+  secondsLeft,
+  busy,
+  onAdjust,
+  compact = false,
+}: {
+  title: string
+  secondsLeft: number | null
+  busy: boolean
+  onAdjust: (minutes: number) => void
+  compact?: boolean
+}) {
+  const t = useT()
+  return (
+    <div className={compact ? "roster-time is-compact" : "roster-time"} role="group" aria-label={t("adjustTime")}>
+      {secondsLeft != null ? <span className="roster-time-left">{t("adjustTimeLeft", { time: formatClock(secondsLeft) })}</span> : null}
+      <button
+        type="button"
+        className="roster-time-btn"
+        title={t("adjustTimeRemoveTitle", { count: 5, title })}
+        onClick={() => onAdjust(-5)}
+        disabled={busy}
+      >
+        {t("adjustTimeRemove", { count: 5 })}
+      </button>
+      <button
+        type="button"
+        className="roster-time-btn"
+        title={t("adjustTimeAddTitle", { count: 5, title })}
+        onClick={() => onAdjust(5)}
+        disabled={busy}
+      >
+        {t("adjustTimeAdd", { count: 5 })}
+      </button>
+    </div>
+  )
+}
+
 function StudentWork({
   work,
   points,
   rank,
   busy,
   onReopen,
+  onAdjustTime,
 }: {
   work: LabMemberWork
   points: number
   rank: number
   busy: boolean
   onReopen: () => void
+  onAdjustTime: (minutes: number) => void
 }) {
   const t = useT()
   const locale = useLocale()
@@ -83,6 +124,8 @@ function StudentWork({
   const finished = attempt?.status === "completed"
   const timedOut = attempt?.status === "abandoned"
   const canReopen = attempt?.can_reopen_focus === true
+  const canAdjust = attempt?.can_adjust_time === true
+  const secondsLeft = work.seconds_left ?? attempt?.seconds_left ?? null
   const readSource = challenge.activity_type === "predict" ? challenge.task.source ?? "" : ""
   return (
     <div className="review-sheet">
@@ -133,11 +176,21 @@ function StudentWork({
             {attempt.summary ? <p>{attempt.summary}</p> : null}
             {timedOut && attempt.elapsed_seconds != null ? <p>{t("usedTime", { time: formatClock(attempt.elapsed_seconds) })}</p> : null}
             {timedOut && attempt.finished_at ? <p>{formatWhen(attempt.finished_at, locale)}</p> : null}
-            {canReopen ? (
+            {canReopen || canAdjust ? (
               <div className="roster-actions">
-                <button type="button" title={t("reopenFocusTitle")} onClick={onReopen} disabled={busy}>
-                  {t("reopenFocus")}
-                </button>
+                {canReopen ? (
+                  <button type="button" title={t("reopenFocusTitle")} onClick={onReopen} disabled={busy}>
+                    {t("reopenFocus")}
+                  </button>
+                ) : null}
+                {canAdjust ? (
+                  <TimeAdjustControls
+                    title={challenge.title}
+                    secondsLeft={secondsLeft}
+                    busy={busy}
+                    onAdjust={onAdjustTime}
+                  />
+                ) : null}
               </div>
             ) : null}
           </article>
@@ -347,6 +400,51 @@ export function TeacherRoster() {
     }
   }
 
+  function timeNote(result: LabMemberWork): string {
+    if (result.seconds_left != null) {
+      return t("adjustTimeDone", { time: formatClock(result.seconds_left) })
+    }
+    return t("adjustTimeDone", { time: formatClock(0) })
+  }
+
+  async function adjustTime(userId: number, challengeId: string, minutes: number, label?: string) {
+    setBusy(true)
+    setError("")
+    setNote("")
+    try {
+      const result = await api.labAdjustTime(userId, challengeId, minutes, opened?.routeId)
+      await refreshRoster()
+      if (opened) {
+        setOpened({ routeId: opened.routeId, detail: await api.labMember(userId) })
+      }
+      if (review?.challenge.id === challengeId) {
+        setReview(result)
+      }
+      setNote(label ? `${label}: ${timeNote(result)}` : timeNote(result))
+    } catch (caught) {
+      setError(messageOf(caught, t("adjustTimeError")))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function adjustFromList(student: LabRosterStudent, routeId: string, minutes: number) {
+    const target = student.time_adjust
+    if (!target) return
+    setBusy(true)
+    setError("")
+    setNote("")
+    try {
+      const result = await api.labAdjustTime(student.id, target.challenge_id, minutes, routeId)
+      await refreshRoster()
+      setNote(`${student.display_name} · ${target.challenge_title}: ${timeNote(result)}`)
+    } catch (caught) {
+      setError(messageOf(caught, t("adjustTimeError")))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const selected = communities?.find((item) => item.id === communityId) ?? null
   const visible = routes && selected ? routesOf(routes, selected.name) : null
   const orderedCommunities = communities
@@ -426,6 +524,7 @@ export function TeacherRoster() {
               rank={opened.detail.person.rank}
               busy={busy}
               onReopen={() => void reopenFocus(opened.detail.person.id, review.challenge.id)}
+              onAdjustTime={(minutes) => void adjustTime(opened.detail.person.id, review.challenge.id, minutes)}
             />
           ) : null}
           {!review && path == null ? <p className="roster-empty">{t("noSuchPath")}</p> : null}
@@ -507,6 +606,17 @@ export function TeacherRoster() {
                               >
                                 {t("reopenFocus")}
                               </button>
+                            ) : null}
+                            {item.can_adjust_time ? (
+                              <TimeAdjustControls
+                                title={item.title}
+                                secondsLeft={item.seconds_left ?? null}
+                                busy={busy}
+                                compact
+                                onAdjust={(minutes) =>
+                                  void adjustTime(opened.detail.person.id, item.id, minutes, item.title)
+                                }
+                              />
                             ) : null}
                             <button type="button" onClick={() => void openWork(opened.detail.person.id, item.id)} disabled={busy}>
                               {t("seeWord")}
@@ -674,8 +784,10 @@ export function TeacherRoster() {
                   {route.students.map((student) => {
                     const studentDone = percent(student.completed, student.total)
                     const reopen = student.focus_reopen
+                    const timed = student.time_adjust
+                    const sideActions = Boolean(reopen || timed)
                     return (
-                      <li key={student.id} className={reopen ? "roster-row" : undefined}>
+                      <li key={student.id} className={sideActions ? "roster-row" : undefined}>
                         <button
                           type="button"
                           className="roster-open"
@@ -711,16 +823,29 @@ export function TeacherRoster() {
                             <span>{t("placeRank", { rank: student.rank })}</span>
                           </span>
                         </button>
-                        {reopen ? (
-                          <button
-                            type="button"
-                            className="roster-reopen"
-                            title={t("reopenFocusFor", { title: reopen.challenge_title })}
-                            onClick={() => void reopenFromList(student, route.id)}
-                            disabled={busy}
-                          >
-                            {t("reopenFocus")}
-                          </button>
+                        {sideActions ? (
+                          <div className="roster-side">
+                            {timed ? (
+                              <TimeAdjustControls
+                                title={timed.challenge_title}
+                                secondsLeft={timed.seconds_left}
+                                busy={busy}
+                                compact
+                                onAdjust={(minutes) => void adjustFromList(student, route.id, minutes)}
+                              />
+                            ) : null}
+                            {reopen ? (
+                              <button
+                                type="button"
+                                className="roster-reopen"
+                                title={t("reopenFocusFor", { title: reopen.challenge_title })}
+                                onClick={() => void reopenFromList(student, route.id)}
+                                disabled={busy}
+                              >
+                                {t("reopenFocus")}
+                              </button>
+                            ) : null}
+                          </div>
                         ) : null}
                       </li>
                     )

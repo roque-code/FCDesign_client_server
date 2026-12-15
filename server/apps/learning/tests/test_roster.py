@@ -1,5 +1,7 @@
 """Un docente lee el avance de las cuentas de sus comunidades."""
 
+from datetime import timedelta
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -512,3 +514,66 @@ def test_el_docente_reactiva_intento_cerrado_por_salida():
     )
     assert spent.status_code == 409
     assert "tiempo" in spent.json()["error"]["message"].casefold()
+
+
+def test_el_docente_ajusta_el_tiempo_restante_del_intento():
+    teacher = _teacher("profe-tiempo@ejemplo.test", "Profe Tiempo")
+    student = APIClient()
+    created = register(student, email="tiempo-resto@ejemplo.test", display_name="Tiempo Resto")
+    student_id = created.json()["id"]
+    community = teacher.post("/api/v1/communities/", {"name": "Grupo tiempo"}, format="json")
+    assert community.status_code == 201, community.content
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{community.json()['id']}/members/",
+            {"user_id": student_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    challenge = Challenge.objects.get(title="Presentar un saludo", is_published=True)
+    challenge.time_limit_seconds = 600
+    challenge.save(update_fields=["time_limit_seconds"])
+    user = get_user_model().objects.get(pk=student_id)
+    attempt = ChallengeAttempt.objects.create(
+        user=user,
+        challenge=challenge,
+        status=ChallengeAttempt.OPEN,
+    )
+    attempt.started_at = timezone.now() - timedelta(seconds=120)
+    attempt.save(update_fields=["started_at"])
+
+    roster = teacher.get("/api/v1/learning/roster/")
+    assert roster.status_code == 200, roster.content
+    route = next(item for item in roster.json()["routes"] if item["name"] == "Fundamentos")
+    person = next(item for item in route["students"] if item["id"] == student_id)
+    assert person["time_adjust"]["challenge_id"] == str(challenge.id)
+    assert person["time_adjust"]["seconds_left"] <= 480
+
+    progress = teacher.get(f"/api/v1/learning/roster/{student_id}/")
+    path = next(item for item in progress.json()["paths"] if item["name"] == "Fundamentos")
+    removed = teacher.post(
+        f"/api/v1/learning/roster/{student_id}/challenges/{challenge.id}/time/",
+        {"minutes": -5, "path_id": path["id"]},
+        format="json",
+    )
+    assert removed.status_code == 200, removed.content
+    assert removed.json()["seconds_left"] <= 180
+    assert removed.json()["seconds_left"] >= 170
+
+    added = teacher.post(
+        f"/api/v1/learning/roster/{student_id}/challenges/{challenge.id}/time/",
+        {"minutes": 10, "path_id": path["id"]},
+        format="json",
+    )
+    assert added.status_code == 200, added.content
+    assert added.json()["seconds_left"] <= 780
+    assert added.json()["seconds_left"] >= 770
+
+    wiped = teacher.post(
+        f"/api/v1/learning/roster/{student_id}/challenges/{challenge.id}/time/",
+        {"minutes": -100, "path_id": path["id"]},
+        format="json",
+    )
+    assert wiped.status_code == 200, wiped.content
+    assert wiped.json()["seconds_left"] == 0

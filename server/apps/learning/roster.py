@@ -129,6 +129,92 @@ def _focus_reopen_row(attempt: ChallengeAttempt) -> dict[str, object]:
     }
 
 
+def _can_adjust_time(attempt: ChallengeAttempt) -> bool:
+    if attempt.status != ChallengeAttempt.OPEN:
+        return False
+    limit = attempt.challenge.time_limit_seconds
+    return isinstance(limit, int) and limit > 0
+
+
+def _time_adjust_row(attempt: ChallengeAttempt) -> dict[str, object]:
+    return {
+        "challenge_id": str(attempt.challenge_id),
+        "challenge_title": attempt.challenge.title,
+        "attempt_id": str(attempt.id),
+        "seconds_left": _seconds_left(attempt),
+    }
+
+
+def _route_time_adjust(path, user_ids: list[int]) -> dict[int, dict[str, object]]:
+    """Último intento abierto con límite de tiempo, por alumno en esta ruta."""
+    if not user_ids:
+        return {}
+    offered = {item.id for item in _sequence(path)}
+    withdrawn = set(
+        PathEntry.objects.filter(
+            path=path, withdrawn=True, challenge__is_published=True
+        ).values_list("challenge_id", flat=True)
+    )
+    relevant = offered | withdrawn
+    if not relevant:
+        return {}
+    rows = (
+        ChallengeAttempt.objects.filter(
+            user_id__in=user_ids,
+            challenge_id__in=relevant,
+            status=ChallengeAttempt.OPEN,
+        )
+        .filter(_path_scope(path))
+        .select_related("challenge")
+        .order_by("-started_at")
+    )
+    found: dict[int, dict[str, object]] = {}
+    for attempt in rows:
+        if attempt.user_id in found:
+            continue
+        if _can_adjust_time(attempt):
+            found[attempt.user_id] = _time_adjust_row(attempt)
+    return found
+
+
+def _member_time_left(member, path, challenge_ids: list[str]) -> dict[str, int]:
+    if not challenge_ids:
+        return {}
+    rows = (
+        ChallengeAttempt.objects.filter(
+            user=member,
+            challenge_id__in=challenge_ids,
+            status=ChallengeAttempt.OPEN,
+        )
+        .filter(_path_scope(path))
+        .select_related("challenge")
+        .order_by("-started_at")
+    )
+    seen: set[str] = set()
+    left: dict[str, int] = {}
+    for attempt in rows:
+        key = str(attempt.challenge_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        if not _can_adjust_time(attempt):
+            continue
+        value = _seconds_left(attempt)
+        if isinstance(value, int):
+            left[key] = value
+    return left
+
+
+def _minutes_delta(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise DomainError("Los minutos no son válidos.")
+    if value == 0:
+        raise DomainError("Indica cuántos minutos sumar o quitar.")
+    if value < -24 * 60 or value > 24 * 60:
+        raise DomainError("Los minutos van de -1440 a 1440.")
+    return value
+
+
 def _route_focus_reopen(path, user_ids: list[int]) -> dict[int, dict[str, object]]:
     """Último intento reactivable por salida automática, por alumno en esta ruta."""
     if not user_ids:
@@ -268,6 +354,7 @@ def roster_payload(teacher) -> dict[str, object]:
                     "rank": standing["rank"],
                     "last_activity": None,
                     "focus_reopen": None,
+                    "time_adjust": None,
                 }
             )
     routes: list[dict[str, object]] = []
@@ -282,6 +369,7 @@ def roster_payload(teacher) -> dict[str, object]:
         user_ids = [int(item["id"]) for item in students]
         activity = _route_activity(path, user_ids)
         reopen = _route_focus_reopen(path, user_ids)
+        timed = _route_time_adjust(path, user_ids)
         for student in students:
             assert isinstance(student, dict)
             row = activity.get(student["id"], {})
@@ -289,6 +377,7 @@ def roster_payload(teacher) -> dict[str, object]:
             student["total"] = row.get("total", 0)
             student["last_activity"] = row.get("last_activity")
             student["focus_reopen"] = reopen.get(student["id"])
+            student["time_adjust"] = timed.get(student["id"])
         routes.append(bucket)
     return {"routes": routes, "communities": _community_choices(teacher)}
 
@@ -312,14 +401,18 @@ def _scored_path(member, path) -> dict[str, object]:
     payload = path_payload(member, path)
     challenges = payload["challenges"]
     assert isinstance(challenges, list)
-    reopenable = _member_focus_reopen(
-        member,
-        path,
-        [str(item["id"]) for item in challenges if isinstance(item, dict) and "id" in item],
-    )
+    challenge_ids = [
+        str(item["id"]) for item in challenges if isinstance(item, dict) and "id" in item
+    ]
+    reopenable = _member_focus_reopen(member, path, challenge_ids)
+    timed = _member_time_left(member, path, challenge_ids)
     for item in challenges:
         if isinstance(item, dict):
-            item["can_reopen_focus"] = str(item.get("id")) in reopenable
+            key = str(item.get("id"))
+            item["can_reopen_focus"] = key in reopenable
+            left = timed.get(key)
+            item["seconds_left"] = left
+            item["can_adjust_time"] = left is not None
     done = sum(
         1 for item in challenges if isinstance(item, dict) and item.get("state") == "completed"
     )
@@ -456,6 +549,57 @@ def reopen_focus_attempt(
     }
 
 
+def adjust_attempt_time(
+    teacher,
+    user_id: int,
+    challenge_id,
+    minutes: object,
+    path_id: object = None,
+) -> dict[str, object]:
+    """Suma o resta minutos al restante de un intento abierto con límite."""
+    _require_teacher(teacher)
+    if user_id not in set(_member_ids(teacher)):
+        raise DomainError("No se encontró a esa persona.", code=NOT_FOUND, status_code=404)
+    member = get_user_model().objects.select_related("profile").get(pk=user_id)
+    try:
+        challenge = Challenge.objects.select_related("unit__concept", "unit__path").get(
+            pk=challenge_id, is_published=True
+        )
+    except Challenge.DoesNotExist as exc:
+        raise DomainError("No se encontró el reto.", code=NOT_FOUND, status_code=404) from exc
+    path = _work_path(member, challenge, path_id)
+    rows = ChallengeAttempt.objects.filter(user=member, challenge=challenge)
+    if path is not None:
+        rows = rows.filter(_path_scope(path))
+    attempt = rows.select_related("challenge").order_by("-started_at").first()
+    if attempt is None:
+        raise DomainError("No hay intento abierto con tiempo.", code=NOT_FOUND, status_code=404)
+    if not _can_adjust_time(attempt):
+        raise DomainError(
+            "Solo se puede ajustar el tiempo de un intento abierto con límite.",
+            code="conflict",
+            status_code=409,
+        )
+    delta = _minutes_delta(minutes)
+    limit = attempt.challenge.time_limit_seconds
+    assert isinstance(limit, int) and limit > 0
+    current = _seconds_left(attempt)
+    if current is None:
+        raise DomainError(
+            "Solo se puede ajustar el tiempo de un intento abierto con límite.",
+            code="conflict",
+            status_code=409,
+        )
+    desired = max(0, current + delta * 60)
+    attempt.started_at = timezone.now() - timedelta(seconds=limit - desired)
+    attempt.save(update_fields=["started_at"])
+    return {
+        "challenge": _public_challenge(challenge),
+        "attempt": _attempt_work(challenge, attempt),
+        "seconds_left": _seconds_left(attempt),
+    }
+
+
 def _work_path(member, challenge: Challenge, path_id: object) -> LearningPath | None:
     if path_id is None or path_id == "":
         return None
@@ -513,6 +657,8 @@ def _attempt_work(challenge: Challenge, attempt: ChallengeAttempt) -> dict[str, 
         "finished_at": None if attempt.finished_at is None else attempt.finished_at.isoformat(),
         "focus": _focus_of(attempt),
         "can_reopen_focus": _can_reopen_focus(attempt),
+        "can_adjust_time": _can_adjust_time(attempt),
+        "seconds_left": _seconds_left(attempt),
         "reflection": reflection,
         "prediction": (
             None
