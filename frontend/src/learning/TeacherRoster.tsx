@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import {
   ApiError,
@@ -10,11 +10,13 @@ import {
   type LabRosterRoute,
   type LabRosterStudent,
 } from "../api"
-import { spellText } from "../dialect"
+import { allKeywordDisplays, spellText } from "../dialect"
 import { FocusSummary } from "../focus/FocusWatch"
 import { LANGUAGE_LABELS, type ForeignLanguage } from "../foreign/keywords"
 import { translatedMessage, useLocale, useT, type MessageKey } from "../i18n"
 import { saveDownload } from "../saveFile"
+import { keywordSet } from "../words"
+import { HighlightedCode } from "./HighlightedCode"
 import { PromptText } from "./PromptText"
 import { SolutionCard } from "./SolutionCard"
 import { TeacherBoard } from "./TeacherBoard"
@@ -127,6 +129,7 @@ function StudentWork({
   const canAdjust = attempt?.can_adjust_time === true
   const secondsLeft = work.seconds_left ?? attempt?.seconds_left ?? null
   const readSource = challenge.activity_type === "predict" ? challenge.task.source ?? "" : ""
+  const reserved = useMemo(() => keywordSet(allKeywordDisplays()), [])
   return (
     <div className="review-sheet">
       <article className="enunciado">
@@ -221,7 +224,7 @@ function StudentWork({
       {readSource ? (
         <section className="review-block">
           <h2>{t("codeOfChallenge")}</h2>
-          <pre className="lab-code">{spellText(locale, readSource)}</pre>
+          <HighlightedCode source={spellText(locale, readSource)} reserved={reserved} />
         </section>
       ) : null}
       {attempt?.language && !attempt.solution?.language ? (
@@ -232,13 +235,16 @@ function StudentWork({
           ) : (
             <p>{t("languageGrade", { percent: attempt.language.percent })}</p>
           )}
-          <pre className="lab-code">{attempt.language.source}</pre>
+          <HighlightedCode
+            source={attempt.language.source}
+            language={attempt.language.language as ForeignLanguage}
+          />
         </section>
       ) : null}
       {attempt && attempt.source.trim() !== "" && !attempt.solution ? (
         <section className="review-block">
           <h2>{t("studentCode")}</h2>
-          <pre className="lab-code">{spellText(locale, attempt.source)}</pre>
+          <HighlightedCode source={spellText(locale, attempt.source)} reserved={reserved} />
         </section>
       ) : null}
       {attempt && attempt.cases.length > 0 ? (

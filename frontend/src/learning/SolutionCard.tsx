@@ -109,7 +109,10 @@ export function SolutionCard({
           ) : (
             <p>{t("languageGrade", { percent: solution.language.percent })}</p>
           )}
-          <pre className="lab-code">{solution.language.source}</pre>
+          <HighlightedCode
+            source={solution.language.source}
+            language={solution.language.language as ForeignLanguage}
+          />
         </>
       ) : null}
     </article>

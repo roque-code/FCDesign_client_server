@@ -1,6 +1,6 @@
 # Diccionario de datos
 
-Fecha de referencia: 2026-11-11. Sirve para armar consultas sobre la base del compose. La traducción y la ventana de escritorio no agregan columnas: el código generado no se guarda. Los mensajes viven en las tablas `chat_*`. Los exámenes viven en las tablas `exams_*`. Los diagramas entidad-relación de Bases de datos no tienen tabla: se guardan en el navegador. Los programas guardados de Lenguajes viven en `languages_languageprogram`. La calificación de ejercicios vive en `classroom_exercisefeedback` y las salidas en un ejercicio, en `classroom_exercisefocus`. Los niveles viven en `billing_plan` y `billing_subscription`. El cupo del día vive en `billing_dailyexecution`. El relato del modelo está en [modelo-de-datos.md](modelo-de-datos.md).
+Fecha de referencia: 2026-12-15. Sirve para armar consultas sobre la base del compose. La traducción y la ventana de escritorio no agregan columnas: el código generado no se guarda. Los mensajes viven en las tablas `chat_*`. Los exámenes viven en las tablas `exams_*`. Los diagramas entidad-relación de Bases de datos no tienen tabla: se guardan en el navegador. Los programas guardados de Lenguajes viven en `languages_languageprogram`. La calificación de ejercicios vive en `classroom_exercisefeedback` y las salidas en un ejercicio, en `classroom_exercisefocus`. Los niveles viven en `billing_plan` y `billing_subscription`. El cupo del día vive en `billing_dailyexecution`. El relato del modelo está en [modelo-de-datos.md](modelo-de-datos.md).
 
 La base se llama `traza` y, con los contenedores levantados, escucha en `127.0.0.1:5434`. El usuario de desarrollo es `traza`. No es la base del contenedor anterior `traza-pg` del puerto `5433`.
 
@@ -645,13 +645,13 @@ Reto. El tipo, la dificultad, los puntos y el tiempo tienen tope en la base.
 | `id` | `uuid` | NO | Clave |
 | `unit_id` | `uuid` | NO | Unidad |
 | `title` | `varchar(120)` | NO | Único dentro de la unidad |
-| `prompt` | `text` | NO | Enunciado que lee el alumno, en Markdown, hasta 20 000 caracteres. Una imagen se guarda como su dirección `/api/v1/learning/figures/{id}/` |
+| `prompt` | `text` | NO | Enunciado que lee el alumno, en Markdown, hasta 200 000 caracteres. Una imagen se guarda como su dirección `/api/v1/learning/figures/{id}/` |
 | `activity_type` | `varchar(16)` | NO | `classify`, `order`, `build` o `predict` |
 | `difficulty` | `smallint` | NO | De 1 a 5 |
 | `points` | `smallint` | NO | De 1 a 500. Si no se cambia, vale 10. Se suman una vez a `accounts_profile.points` |
 | `time_limit_seconds` | `integer` | SÍ | Segundos. Nulo si no hay límite. Si hay, entre 1 y 86 400 |
 | `allowed_blocks` | `jsonb` | NO | Lista de bloques que el lienzo puede mostrar |
-| `restrictions` | `jsonb` | NO | Reglas extra del reto |
+| `restrictions` | `jsonb` | NO | Reglas extra del reto. Puede llevar `stages`, un mapa de etapa a verdadero o falso: las etapas pedidas |
 | `weights` | `jsonb` | NO | Ponderación de la nota. Vacío usa la rúbrica por defecto. La migración es `learning.0017` |
 | `position` | `integer` | NO | Orden dentro de la unidad. Único junto con `unit_id` |
 | `is_published` | `boolean` | NO | Si el alumno puede abrirlo |
@@ -667,8 +667,8 @@ Caso con el que se comprueba un reto de construcción o de predicción.
 | `id` | `uuid` | NO | Clave |
 | `challenge_id` | `uuid` | NO | Reto |
 | `name` | `varchar(80)` | NO | Único dentro del reto |
-| `inputs` | `jsonb` | NO | Lista de datos de entrada |
-| `expected_output` | `text` | NO | Salida esperada. Vacía si el caso no compara texto |
+| `inputs` | `jsonb` | NO | Lista de datos de entrada, hasta 120; las cadenas vacías están permitidas |
+| `expected_output` | `text` | NO | Salida esperada, hasta 100 000 caracteres. Vacía si el caso no compara texto |
 | `kind` | `varchar(16)` | NO | `normal`, `boundary` o `invalid` |
 | `position` | `integer` | NO | Orden. Único dentro del reto |
 
@@ -711,6 +711,7 @@ Un reto del catálogo puesto dentro de una ruta de docente, con ventana de fecha
 | `closes_at` | `timestamptz` | SÍ | Hasta cuándo. Nulo si no cierra |
 | `withdrawn` | `boolean` | NO | Verdadero si el docente lo retiró |
 | `weights` | `jsonb` | NO | Ponderación de esta colocación. Si está llena y suma 100, manda sobre la del reto |
+| `max_attempts` | `integer` | SÍ | Intentos máximos de ese reto en esa ruta. Nulo es ilimitado; con valor, de 1 a 100. `learning.0022` |
 
 ### `learning_pathassignment`
 
