@@ -306,6 +306,26 @@
   color: var(--warn);
 }
 
+.lab-diagnostics button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  border-color: transparent;
+  border-radius: 8px;
+  box-shadow: none;
+  padding: 0.35rem 0.45rem;
+}
+
+.lab-diagnostics button:hover {
+  background: var(--hover);
+}
+
+.lab-diagnostics button small {
+  display: block;
+  color: var(--muted);
+}
+
 .lab {
   background: var(--paper);
 }

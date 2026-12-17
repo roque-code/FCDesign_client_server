@@ -50,6 +50,7 @@ export function ForeignEditor({
   label,
   readOnly = false,
   marks = NO_MARKS,
+  jump = null,
 }: {
   language: ForeignLanguage
   source: string
@@ -58,6 +59,7 @@ export function ForeignEditor({
   label?: string
   readOnly?: boolean
   marks?: ForeignDiagnostic[]
+  jump?: { line: number; token: number } | null
 }) {
   const fontSize = useEditorFont()
   const host = useRef<HTMLDivElement>(null)
@@ -111,6 +113,18 @@ export function ForeignEditor({
     if (!view) return
     view.dispatch(setDiagnostics(view.state, lintMarks(view.state, marks)))
   }, [marks, language, label, readOnly])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view || !jump) return
+    const lineNumber = Math.min(Math.max(jump.line, 1), view.state.doc.lines)
+    const line = view.state.doc.line(lineNumber)
+    view.dispatch({
+      selection: { anchor: line.from },
+      scrollIntoView: true,
+    })
+    view.focus()
+  }, [jump])
 
   return <div ref={host} className="foreign-editor" style={{ fontSize }} data-language={language} data-paste-blocked={pasteBlocked ? "true" : undefined} data-readonly={readOnly ? "true" : undefined} />
 }

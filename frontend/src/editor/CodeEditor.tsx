@@ -2,11 +2,13 @@ import { acceptCompletion, autocompletion, completeFromList, completionStatus, h
 import { indentWithTab, insertNewlineAndIndent } from "@codemirror/commands"
 import { HighlightStyle, indentUnit, StreamLanguage, syntaxHighlighting, type StringStream } from "@codemirror/language"
 import { tags } from "@lezer/highlight"
+import { type Diagnostic as LintDiagnostic, setDiagnostics } from "@codemirror/lint"
 import { EditorState, Prec, StateEffect, StateField, type Extension } from "@codemirror/state"
 import { Decoration, EditorView, gutter, GutterMarker, keymap, type DecorationSet } from "@codemirror/view"
 import { basicSetup } from "codemirror"
 import { useEffect, useRef } from "react"
 
+import type { Diagnostic } from "../api"
 import { canonicalKeyword, commitSource, mapCaret, presentSource, type Dialect } from "../dialect"
 import { useLocale } from "../i18n"
 import { canonicalize, keywordSet } from "../words"
@@ -14,6 +16,25 @@ import { useEditorFont } from "./fontSize"
 import { consumeToken, type HighlightMode } from "./highlight"
 import { blockBulkPaste, trustedEdit } from "./pasteGuard"
 import { instructionCanonicals, instructionSource } from "./snippets"
+
+const NO_MARKS: Diagnostic[] = []
+
+function lintMarks(state: EditorState, marks: Diagnostic[]): LintDiagnostic[] {
+  const doc = state.doc
+  return marks.flatMap((mark) => {
+    if (!mark.line) return []
+    const line = doc.line(Math.min(Math.max(mark.line, 1), doc.lines))
+    const from = mark.column ? line.from + Math.min(Math.max(mark.column, 1) - 1, line.length) : line.from
+    return [
+      {
+        from,
+        to: Math.max(from, line.to),
+        severity: mark.severity === "warning" ? "warning" : "error",
+        message: mark.message,
+      },
+    ]
+  })
+}
 
 type TokenState = { mode: HighlightMode }
 
@@ -157,6 +178,7 @@ type Props = {
   readOnly?: boolean
   pasteBlocked?: boolean
   semicolons?: boolean
+  marks?: Diagnostic[]
 }
 
 export function CodeEditor({
@@ -174,6 +196,7 @@ export function CodeEditor({
   readOnly = false,
   pasteBlocked = false,
   semicolons = true,
+  marks = NO_MARKS,
 }: Props) {
   const locale = useLocale()
   const fontSize = useEditorFont()
@@ -333,6 +356,12 @@ export function CodeEditor({
     }
     view.dispatch({ effects })
   }, [currentLine])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch(setDiagnostics(view.state, lintMarks(view.state, marks)))
+  }, [marks, locale, theme, readOnly])
 
   return (
     <div

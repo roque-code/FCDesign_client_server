@@ -48,6 +48,7 @@ import {
   localValidate,
   openLabEvents,
   type ForeignCheck,
+  type ForeignDiagnostic,
 } from "../runtime"
 import { BlockWorkspace } from "./BlockWorkspace"
 import { PromptText } from "./PromptText"
@@ -223,6 +224,9 @@ export function ChallengePlay({
   const [blockRestore, setBlockRestore] = useState<{ key: number; state: object } | null>(null)
   const [cases, setCases] = useState<LabCase[] | null>(null)
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([])
+  const [langMarks, setLangMarks] = useState<ForeignDiagnostic[]>([])
+  const [jump, setJump] = useState<{ line: number; token: number } | null>(null)
+  const [errorLine, setErrorLine] = useState<number | null>(null)
   const [output, setOutput] = useState("")
   const [left, setLeft] = useState<number | null>(null)
   const [phonePane, setPhonePane] = useState<"problema" | "construccion" | "ayuda">("problema")
@@ -570,7 +574,7 @@ export function ChallengePlay({
       setNote(settled.correct === false || settled.passed === false ? t("notYetMatch") : "")
     }
     if (settled.cases) setCases(settled.cases)
-    if (settled.diagnostics) setDiagnostics(settled.diagnostics)
+    if (settled.diagnostics) revealDiagnostics(settled.diagnostics)
     if (typeof settled.output === "string") setOutput(settled.output)
     if (typeof settled.percent === "number") {
       setGrade(settled.percent)
@@ -759,6 +763,30 @@ export function ChallengePlay({
     void run(() => api.saveStage(attempt.id, "razonar", { text }))
   }
 
+  function clearDiagnostics() {
+    setDiagnostics([])
+    setLangMarks([])
+    setJump(null)
+    setErrorLine(null)
+  }
+
+  function jumpTo(line: number) {
+    if (line < 1) return
+    setJump({ line, token: Date.now() })
+    setErrorLine(line)
+  }
+
+  function revealDiagnostics(next: Diagnostic[], marks: ForeignDiagnostic[] = []) {
+    setDiagnostics(next)
+    setLangMarks(marks)
+    const first = next.find((item) => item.line >= 1)
+    if (first) jumpTo(first.line)
+    else {
+      setJump(null)
+      setErrorLine(null)
+    }
+  }
+
   function languageProfile() {
     return {
       profile_key: "strict",
@@ -773,7 +801,7 @@ export function ChallengePlay({
     const imported = inInstalledApp()
       ? await localImport(source, languageProfile())
       : await api.importLab(source)
-    setDiagnostics(imported.diagnostics)
+    revealDiagnostics(imported.diagnostics)
     return imported.workspace
   }
 
@@ -790,7 +818,7 @@ export function ChallengePlay({
           setNote(t("notYetMatch"))
           return
         }
-        setDiagnostics([])
+        clearDiagnostics()
         setNote(t("foreignCheckClean"))
         setOutput("")
         return
@@ -798,7 +826,7 @@ export function ChallengePlay({
       const source = buildMode === "codigo" ? code : diagramSource
       if (inInstalledApp()) {
         const checked = await localValidate(source, languageProfile())
-        setDiagnostics(checked.diagnostics)
+        revealDiagnostics(checked.diagnostics)
         setNote(
           checked.diagnostics.some((item) => item.severity === "error")
             ? t("notYetMatch")
@@ -814,10 +842,10 @@ export function ChallengePlay({
       const onlyBlockCap =
         errors.length > 0 && errors.every((item) => /demasiados bloques/i.test(item.message))
       if (imported.workspace || onlyBlockCap) {
-        setDiagnostics(onlyBlockCap ? [] : imported.diagnostics)
+        revealDiagnostics(onlyBlockCap ? [] : imported.diagnostics)
         setNote(t("foreignCheckClean"))
       } else {
-        setDiagnostics(imported.diagnostics)
+        revealDiagnostics(imported.diagnostics)
         setNote(t("notYetMatch"))
       }
       setOutput("")
@@ -852,7 +880,7 @@ export function ChallengePlay({
     seenEvents.current = result.event_cursor
     setLabRun(result)
     if (result.output) setOutput(result.output)
-    if (result.diagnostics?.length) setDiagnostics(result.diagnostics)
+    if (result.diagnostics?.length) revealDiagnostics(result.diagnostics)
   }
 
   function openRunStream(id: string) {
@@ -1016,19 +1044,20 @@ export function ChallengePlay({
     setError("")
     setNote("")
     setOutput("")
-    setDiagnostics([])
+    clearDiagnostics()
     setLangCases(null)
     try {
       const checked = await localForeignCheck(langId, langSource)
-      setDiagnostics(
+      revealDiagnostics(
         checked.diagnostics.map((item, index) => ({
           severity: item.severity,
           code: `foreign-${index}`,
-          message: item.line ? `${t("foreignCheckLine", { line: item.line })}: ${item.message}` : item.message,
-          line: item.line ?? 1,
-          column: item.column ?? 1,
+          message: item.message,
+          line: item.line ?? 0,
+          column: item.column ?? 0,
           suggestion: null,
         })),
+        checked.diagnostics,
       )
       setNote(foreignReport(checked))
       if (checked.stdout || checked.stderr) setOutput(`${checked.stdout}${checked.stderr}`)
@@ -1052,7 +1081,7 @@ export function ChallengePlay({
     setError("")
     setNote("")
     setOutput("")
-    setDiagnostics([])
+    clearDiagnostics()
     setLangCases(null)
     setLangInput("")
     try {
@@ -1222,7 +1251,18 @@ export function ChallengePlay({
       <ul className="lab-diagnostics">
         {diagnostics.map((item, index) => (
           <li key={`${item.code}-${item.line}-${index}`} className={item.severity === "error" ? "error" : "warning"}>
-            {item.message}
+            <button type="button" onClick={() => jumpTo(item.line)}>
+              {item.severity === "warning" ? t("warning") : t("errorWord")}
+              {item.code.startsWith("foreign-") ? "" : ` ${item.code}`}
+              <small>
+                {item.line >= 1
+                  ? item.column >= 1
+                    ? t("lineColumn", { line: item.line, column: item.column, message: item.message })
+                    : `${t("foreignCheckLine", { line: item.line })}. ${item.message}`
+                  : item.message}
+              </small>
+              {item.suggestion ? <small>{item.suggestion}</small> : null}
+            </button>
           </li>
         ))}
       </ul>
@@ -1424,6 +1464,7 @@ export function ChallengePlay({
                           setLangSource(langDrafts[next] ?? LANGUAGE_STARTERS[next])
                           setLangCases(null)
                           setGrade(null)
+                          clearDiagnostics()
                           markLangDirty()
                         }}
                       >
@@ -1446,6 +1487,8 @@ export function ChallengePlay({
                       }}
                       pasteBlocked={pasteBlocked}
                       label={t("languagePaste")}
+                      marks={langMarks}
+                      jump={jump}
                     />
                   </div>
                   {pasteBlocked ? <p className="note">{t("pasteBlockedNote")}</p> : null}
@@ -1582,9 +1625,10 @@ export function ChallengePlay({
                     stdlib={stdlib}
                     indentSize={4}
                     theme={prefs.theme}
-                    jump={null}
+                    jump={jump}
                     breakpoints={[]}
-                    currentLine={null}
+                    currentLine={errorLine}
+                    marks={diagnostics}
                     onToggleBreakpoint={() => undefined}
                     onChange={(next) => {
                       setCode(next)
