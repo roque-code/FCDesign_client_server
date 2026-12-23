@@ -1489,6 +1489,7 @@ export const api = {
     request<{ limit: number | null; used: number; remaining: number | null }>("/api/v1/usage/execution/", {
       method: "POST",
     }),
+  publicPlans: () => request<{ plans: BillingPlan[]; catalog: PlanFeature[] }>("/api/v1/billing/public-plans/"),
   planCatalog: () => request<{ results: PlanFeature[] }>("/api/v1/billing/catalog/"),
   plans: () => request<{ results: BillingPlan[] }>("/api/v1/billing/plans/"),
   createPlan: (body: BillingPlanInput) =>

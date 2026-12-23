@@ -7,12 +7,14 @@ from apps.billing.views import (
     ConsumeExecutionView,
     PlanDetailView,
     PlanListView,
+    PublicPlansView,
     SubscriberDetailView,
     SubscriberListView,
 )
 
 urlpatterns = [
     path("usage/execution/", ConsumeExecutionView.as_view(), name="usage-execution"),
+    path("billing/public-plans/", PublicPlansView.as_view(), name="billing-public-plans"),
     path("billing/catalog/", CatalogView.as_view(), name="billing-catalog"),
     path("billing/plans/", PlanListView.as_view(), name="billing-plans"),
     path("billing/plans/<uuid:plan_id>/", PlanDetailView.as_view(), name="billing-plan"),

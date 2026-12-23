@@ -1,6 +1,7 @@
 import math
 
 from django.db.models import Q
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -28,6 +29,18 @@ def _admin(request: Request) -> User:
     if user.profile.role != Profile.ADMIN:
         raise DomainError("Solo un administrador puede definir los niveles.", status_code=403)
     return user
+
+
+class PublicPlansView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request: Request) -> Response:
+        active = Plan.objects.filter(is_active=True).order_by("audience", "sort_order", "name")
+        return Response({
+            "plans": [plan_payload(plan) for plan in active],
+            "catalog": catalog_payload(),
+        })
 
 
 class CatalogView(APIView):

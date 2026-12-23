@@ -1,6 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react"
 
-import { api, ApiError, type Account, type PendingConfirmation, type Role, type SignupPolicy } from "../api"
+import {
+  api,
+  ApiError,
+  type Account,
+  type BillingPlan,
+  type PendingConfirmation,
+  type PlanFeature,
+  type Role,
+  type SignupPolicy,
+} from "../api"
 import { useT, translatedMessage } from "../i18n"
 import { launchSearch } from "../runtime"
 import { Logo } from "../shell/Logo"
@@ -30,6 +39,39 @@ function readLaunch(): URLSearchParams {
   return new URLSearchParams(raw.startsWith("?") ? raw.slice(1) : raw)
 }
 
+function formatPlanPrice(plan: BillingPlan): { main: string; period: string } {
+  if (plan.price_cents === 0) return { main: "$0", period: "Gratis" }
+  const amount = (plan.price_cents / 100).toLocaleString("es-MX", {
+    minimumFractionDigits: plan.price_cents % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })
+  const period =
+    plan.period_days === 365 || plan.period_days === 360
+      ? "/año"
+      : plan.period_days === 30
+        ? "/mes"
+        : plan.period_days > 0
+          ? `/${plan.period_days} días`
+          : ""
+  return { main: `$${amount} ${plan.currency}`, period }
+}
+
+function planHighlights(plan: BillingPlan, catalog: PlanFeature[]): string[] {
+  const items: string[] = []
+  items.push(plan.max_projects == null ? "Proyectos ilimitados" : `Hasta ${plan.max_projects} proyectos`)
+  items.push(plan.max_algorithms == null ? "Algoritmos ilimitados" : `Hasta ${plan.max_algorithms} algoritmos`)
+  items.push(
+    plan.max_executions_per_day == null
+      ? "Ejecuciones ilimitadas al día"
+      : `${plan.max_executions_per_day} ejecuciones al día`,
+  )
+  for (const feat of catalog) {
+    if (!feat.audiences.includes(plan.audience)) continue
+    if (plan.features[feat.key]) items.push(feat.label)
+  }
+  return items
+}
+
 export function AuthScreen({
   onSuccess,
   notice = "",
@@ -50,6 +92,9 @@ export function AuthScreen({
   const [displayName, setDisplayName] = useState("")
   const [role, setRole] = useState<Role>("student")
   const [signup, setSignup] = useState<SignupPolicy | null>(null)
+  const [plans, setPlans] = useState<BillingPlan[]>([])
+  const [catalog, setCatalog] = useState<PlanFeature[]>([])
+  const [selectedPlanId, setSelectedPlanId] = useState("")
   const [message, setMessage] = useState(storedPending?.message || notice)
   const [error, setError] = useState("")
   const [pendingEmail, setPendingEmail] = useState(storedPending?.email ?? "")
@@ -69,12 +114,30 @@ export function AuthScreen({
         if (!cancel) setSignup({ student: true, teacher: true })
       },
     )
+    void api.publicPlans().then(
+      (data) => {
+        if (cancel) return
+        setPlans(data.plans)
+        setCatalog(data.catalog)
+      },
+      () => undefined,
+    )
     return () => {
       cancel = true
     }
   }, [])
 
   const openRoles = (["student", "teacher"] as const).filter((item) => signup?.[item])
+  const activeRole: Role = openRoles.length === 1 ? openRoles[0] : role
+  const rolePlans = plans.filter((item) => item.audience === activeRole)
+  const selectedPlan = rolePlans.find((item) => item.id === selectedPlanId) ?? rolePlans.find((item) => item.is_default) ?? rolePlans[0] ?? null
+
+  useEffect(() => {
+    if (rolePlans.length === 0) return
+    if (rolePlans.some((item) => item.id === selectedPlanId)) return
+    const initial = rolePlans.find((item) => item.is_default) ?? rolePlans[0]
+    if (initial) setSelectedPlanId(initial.id)
+  }, [activeRole, plans, selectedPlanId])
 
   useEffect(() => {
     if (!signup) return
@@ -150,7 +213,7 @@ export function AuthScreen({
 
   return (
     <main className="auth">
-      <section className="card">
+      <section className={`card${mode === "crear" && rolePlans.length > 0 ? " card-plans" : ""}`}>
         <h1><Logo /></h1>
         {locked ? (
           message ? <p className="note" role="status">{message}</p> : null
@@ -200,6 +263,50 @@ export function AuthScreen({
                     ))}
                   </select>
                 </label>
+              )}
+              {rolePlans.length > 0 && (
+                <div className="auth-plans" role="radiogroup" aria-label="Planes disponibles">
+                  <p className="auth-plans-title">
+                    {activeRole === "teacher" ? "Elige tu plan de docente" : "Elige tu plan de estudiante"}
+                  </p>
+                  <div className="auth-plans-grid">
+                    {rolePlans.map((plan) => {
+                      const chosen = selectedPlan?.id === plan.id
+                      const recommended = !plan.is_default && plan.price_cents > 0
+                      const price = formatPlanPrice(plan)
+                      const highlights = planHighlights(plan, catalog)
+                      return (
+                        <button
+                          key={plan.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={chosen}
+                          className={`plan-card${chosen ? " is-selected" : ""}${recommended ? " is-featured" : ""}`}
+                          onClick={() => setSelectedPlanId(plan.id)}
+                        >
+                          {recommended ? <span className="plan-badge">Recomendado</span> : null}
+                          <strong className="plan-name">{plan.name}</strong>
+                          <span className="plan-sub">
+                            {plan.audience === "teacher" ? "Para 1 docente" : "Para 1 estudiante"}
+                          </span>
+                          <div className="plan-price">
+                            <strong>{price.main}</strong>
+                            <span>{price.period}</span>
+                          </div>
+                          <ul className="plan-features">
+                            {highlights.slice(0, 6).map((item) => (
+                              <li key={item}>{item}</li>
+                            ))}
+                            {highlights.length > 6 ? (
+                              <li className="plan-more">+{highlights.length - 6} funciones más</li>
+                            ) : null}
+                          </ul>
+                          <span className="plan-cta">{chosen ? "Seleccionado" : `Elegir ${plan.name}`}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
               )}
             </>
           )}
