@@ -526,6 +526,7 @@ def plan_payload(plan: Plan) -> dict[str, object]:
         "max_executions_per_day": plan.max_executions_per_day,
         "features": _features_of(plan),
         "is_default": plan.is_default,
+        "is_recommended": plan.is_recommended,
         "is_active": plan.is_active,
         "sort_order": plan.sort_order,
     }
@@ -583,9 +584,11 @@ def _name(value: object) -> str:
     return value.strip()
 
 
+@transaction.atomic
 def create_plan(data: dict) -> Plan:
     audience = _audience(data.get("audience"))
     last = Plan.objects.filter(audience=audience).order_by("-sort_order").first()
+    recommended = data.get("is_recommended") is True
     plan = Plan(
         code=_code(data.get("code")),
         name=_name(data.get("name")),
@@ -603,13 +606,17 @@ def create_plan(data: dict) -> Plan:
         ),
         features=normalize_features(audience, data.get("features", {})),
         is_default=False,
+        is_recommended=recommended,
         is_active=data.get("is_active", True) is not False,
         sort_order=0 if last is None else last.sort_order + 1,
     )
+    if recommended:
+        Plan.objects.filter(audience=audience, is_recommended=True).update(is_recommended=False)
     plan.save()
     return plan
 
 
+@transaction.atomic
 def update_plan(plan: Plan, data: dict) -> Plan:
     if "name" in data:
         plan.name = _name(data.get("name"))
@@ -631,6 +638,14 @@ def update_plan(plan: Plan, data: dict) -> Plan:
         plan.max_executions_per_day = _execution_limit(data.get("max_executions_per_day"))
     if "features" in data:
         plan.features = normalize_features(plan.audience, data.get("features"))
+    if "is_recommended" in data:
+        if not isinstance(data.get("is_recommended"), bool):
+            raise DomainError("Indica si el nivel es el recomendado.")
+        if data["is_recommended"]:
+            Plan.objects.filter(audience=plan.audience, is_recommended=True).exclude(pk=plan.pk).update(
+                is_recommended=False
+            )
+        plan.is_recommended = data["is_recommended"]
     if "is_active" in data:
         if not isinstance(data.get("is_active"), bool):
             raise DomainError("Indica si el nivel sigue disponible.")

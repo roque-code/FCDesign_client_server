@@ -163,6 +163,7 @@ export type BillingPlan = {
   max_executions_per_day: number | null
   features: Record<string, boolean>
   is_default: boolean
+  is_recommended: boolean
   is_active: boolean
   sort_order: number
 }
@@ -179,6 +180,7 @@ export type BillingPlanInput = {
   max_algorithms: number | null
   max_executions_per_day: number | null
   features: Record<string, boolean>
+  is_recommended?: boolean
   is_active?: boolean
 }
 

@@ -272,7 +272,7 @@ export function AuthScreen({
                   <div className="auth-plans-grid">
                     {rolePlans.map((plan) => {
                       const chosen = selectedPlan?.id === plan.id
-                      const recommended = !plan.is_default && plan.price_cents > 0
+                      const recommended = plan.is_recommended
                       const price = formatPlanPrice(plan)
                       const highlights = planHighlights(plan, catalog)
                       return (

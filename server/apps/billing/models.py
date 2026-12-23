@@ -26,6 +26,7 @@ class Plan(models.Model):
     max_executions_per_day = models.PositiveIntegerField(null=True, blank=True, default=3)
     features = models.JSONField(default=dict)
     is_default = models.BooleanField(default=False)
+    is_recommended = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     sort_order = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

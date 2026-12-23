@@ -20,6 +20,7 @@ type Draft = {
   max_executions: string
   features: Record<string, boolean>
   is_active: boolean
+  is_recommended: boolean
   is_default: boolean
 }
 
@@ -98,6 +99,7 @@ export function AdminHome({
       max_executions: "3",
       features,
       is_active: true,
+      is_recommended: false,
       is_default: false,
     }
   }
@@ -119,6 +121,7 @@ export function AdminHome({
       max_executions: plan.max_executions_per_day === null ? "" : String(plan.max_executions_per_day),
       features: { ...plan.features },
       is_active: plan.is_active,
+      is_recommended: plan.is_recommended,
       is_default: plan.is_default,
     })
   }
@@ -148,6 +151,7 @@ export function AdminHome({
       max_algorithms: draft.max_algorithms === "" ? null : Number(draft.max_algorithms),
       max_executions_per_day: executions,
       features: draft.features,
+      is_recommended: draft.is_recommended,
       is_active: draft.is_active,
     }
     try {
@@ -484,6 +488,14 @@ export function AdminHome({
                   onChange={(event) => setDraft({ ...draft, browser_allowed: event.target.checked })}
                 />
                 {t("browserAccess")}
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={draft.is_recommended}
+                  onChange={(event) => setDraft({ ...draft, is_recommended: event.target.checked })}
+                />
+                Plan recomendado
               </label>
               {draft.is_default ? null : (
                 <label className="check-row">
