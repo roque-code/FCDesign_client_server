@@ -1043,7 +1043,7 @@ const es = {
   currency: "Moneda",
   periodDays: "Días de vigencia",
   maxProjects: "Proyectos",
-  maxAlgorithms: "Códigos",
+  maxAlgorithms: "Algoritmos",
   maxExecutions: "Ejecuciones al día",
   maxExecutionsHint: "Vacío = sin límite. Mínimo 3.",
   planExecutionsInvalid: "El tope de ejecuciones es 3 o más, o sin límite.",

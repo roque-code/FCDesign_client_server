@@ -580,7 +580,12 @@ export function AdminHome({
               {draft.id ? null : (
                 <label>
                   {t("planCode")}
-                  <input value={draft.code} required onChange={(event) => setDraft({ ...draft, code: event.target.value })} />
+                  <input
+                    value={draft.code}
+                    placeholder="ej. pro"
+                    required
+                    onChange={(event) => setDraft({ ...draft, code: event.target.value.toLowerCase() })}
+                  />
                 </label>
               )}
               <label>

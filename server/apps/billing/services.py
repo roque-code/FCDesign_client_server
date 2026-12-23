@@ -630,9 +630,12 @@ def _currency(value: object) -> str:
 
 
 def _code(value: object) -> str:
-    if not isinstance(value, str) or not _CODE.fullmatch(value.strip()):
+    if not isinstance(value, str):
         raise DomainError("El código del nivel no es válido.")
-    return value.strip()
+    cleaned = value.strip().lower()
+    if not _CODE.fullmatch(cleaned):
+        raise DomainError("El código del nivel solo puede llevar letras, números y guiones.")
+    return cleaned
 
 
 def _audience(value: object) -> str:
