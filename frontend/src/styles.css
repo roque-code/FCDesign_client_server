@@ -987,12 +987,20 @@ button.avatar-button:hover { background: var(--accent); filter: brightness(1.06)
 .profile-card h2 { margin: 0; font-size: 1.05rem; }
 
 .profile-card label,
-.profile-card fieldset {
+.profile-card fieldset,
+.profile-email {
   display: grid;
   gap: 0.3rem;
   margin: 0;
   border: 0;
   padding: 0;
+}
+
+.profile-email p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+  word-break: break-all;
 }
 
 .profile-card fieldset { gap: 0.55rem; }
@@ -1128,6 +1136,16 @@ button.avatar-button:hover { background: var(--accent); filter: brightness(1.06)
 .notice-panel > button {
   margin-top: 0.65rem;
   width: 100%;
+}
+
+.who-email {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.66rem;
+  line-height: 1.05;
 }
 
 .who-role {
@@ -2431,6 +2449,7 @@ button.fold {
   .topbar-editor .brand:has([aria-expanded="true"]) { overflow: visible; }
 
   .topbar-editor .logo-sub,
+  .topbar-editor .who-email,
   .topbar-editor .who-role { display: none; }
 
   .topbar-editor .who-name { max-width: 6.5rem; }

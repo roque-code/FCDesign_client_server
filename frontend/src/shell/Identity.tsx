@@ -41,6 +41,11 @@ export function AccountIdentity({
           <span className="who-name">{account.display_name}</span>
           {account.role === "student" ? <ChallengeBell userId={account.id} /> : null}
         </span>
+        {account.email ? (
+          <span className="who-email" title={account.email}>
+            {account.email}
+          </span>
+        ) : null}
         <span className="who-role">
           {account.role === "teacher" ? t("teacher") : account.role === "admin" ? t("administrator") : t("student")}
           {account.plan ? ` · ${account.plan.name}` : ""}
@@ -202,6 +207,12 @@ function ProfileDialog({
           {t("nameWord")}
           <input value={name} maxLength={80} required onChange={(event) => setName(event.target.value)} />
         </label>
+        {account.email ? (
+          <div className="profile-email">
+            <span>{t("email")}</span>
+            <p>{account.email}</p>
+          </div>
+        ) : null}
         <fieldset>
           <legend>{t("password")}</legend>
           <p className="note">{t("passwordHint")}</p>
