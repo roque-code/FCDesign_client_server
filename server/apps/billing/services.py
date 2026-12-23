@@ -15,7 +15,7 @@ from django.utils.dateparse import parse_datetime
 
 from apps.accounts.models import Profile, User
 from apps.billing.catalog import FEATURES, features_for, known_key
-from apps.billing.models import DailyExecution, Plan, Subscription
+from apps.billing.models import DailyExecution, Plan, PromoOffer, Subscription
 from apps.projects.models import Algorithm, Project
 from config.errors import DomainError
 
@@ -530,6 +530,69 @@ def plan_payload(plan: Plan) -> dict[str, object]:
         "is_active": plan.is_active,
         "sort_order": plan.sort_order,
     }
+
+
+def promo_offer() -> PromoOffer:
+    row, _ = PromoOffer.objects.get_or_create(pk=1)
+    return row
+
+
+def promo_payload(offer: PromoOffer | None = None) -> dict[str, object]:
+    row = promo_offer() if offer is None else offer
+    raw = row.discounts if isinstance(row.discounts, dict) else {}
+    discounts: dict[str, int] = {}
+    for key, val in raw.items():
+        if isinstance(key, str) and isinstance(val, int) and not isinstance(val, bool) and 0 < val < 100:
+            discounts[key] = val
+    now = timezone.now()
+    active_now = bool(row.is_active and (row.ends_at is None or row.ends_at > now))
+    return {
+        "is_active": row.is_active,
+        "active_now": active_now,
+        "title": row.title,
+        "description": row.description,
+        "ends_at": row.ends_at.isoformat() if row.ends_at else None,
+        "discounts": discounts,
+    }
+
+
+@transaction.atomic
+def update_promo_offer(data: dict) -> PromoOffer:
+    promo_offer()
+    row = PromoOffer.objects.select_for_update().get(pk=1)
+    if "is_active" in data:
+        if not isinstance(data.get("is_active"), bool):
+            raise DomainError("Indica si la oferta especial está activa.")
+        row.is_active = data["is_active"]
+    if "title" in data:
+        val = data.get("title")
+        if not isinstance(val, str):
+            raise DomainError("El título de la oferta no es válido.")
+        row.title = val.strip()[:120]
+    if "description" in data:
+        val = data.get("description")
+        if not isinstance(val, str):
+            raise DomainError("La descripción de la oferta no es válida.")
+        row.description = val.strip()[:600]
+    if "ends_at" in data:
+        row.ends_at = _parse_until(data.get("ends_at"))
+    if "discounts" in data:
+        raw = data.get("discounts")
+        if not isinstance(raw, dict):
+            raise DomainError("Los descuentos por nivel no son válidos.")
+        cleaned: dict[str, int] = {}
+        for plan_id, pct in raw.items():
+            if not isinstance(plan_id, str):
+                continue
+            if pct is None or pct == "" or pct == 0:
+                continue
+            if isinstance(pct, bool) or not isinstance(pct, int) or pct < 0 or pct > 99:
+                raise DomainError("El descuento debe estar entre 0 y 99%.")
+            if pct > 0:
+                cleaned[plan_id] = pct
+        row.discounts = cleaned
+    row.save()
+    return row
 
 
 def _optional_limit(value: object, field: str) -> int | None:

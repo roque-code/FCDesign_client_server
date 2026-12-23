@@ -288,6 +288,113 @@ h1, h2 { font-weight: 650; letter-spacing: -0.02em; }
   color: var(--muted);
 }
 
+.plan-discount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-top: -0.2rem;
+  margin-bottom: 0.25rem;
+  font-size: 0.78rem;
+}
+
+.plan-discount s {
+  color: var(--muted);
+}
+
+.plan-discount strong {
+  color: #d99b00;
+  font-weight: 800;
+}
+
+.auth-promo {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 197, 66, 0.45);
+  background: linear-gradient(135deg, rgba(245, 197, 66, 0.14), rgba(79, 70, 229, 0.1));
+  text-align: center;
+}
+
+.auth-promo-timer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: var(--ink);
+}
+
+.timer-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.2rem;
+  padding: 0.18rem 0.5rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--sheet) 85%, var(--paper));
+  border: 1px solid var(--line);
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.timer-chip strong {
+  font-size: 0.88rem;
+  color: var(--ink);
+}
+
+.auth-promo-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.auth-promo-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.admin-offer-form {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.admin-offer-form textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 0.55rem 0.7rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.offer-plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.offer-pct-field {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.offer-pct-field input {
+  width: 4.5rem;
+}
+
 .plan-features {
   list-style: none;
   margin: 0;

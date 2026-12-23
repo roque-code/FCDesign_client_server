@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 
 import { ApiError, api, type Account, type BillingPlan, type PlanFeature, type Role, type SignupPolicy, type Subscriber } from "../api"
 import { useT } from "../i18n"
@@ -48,22 +48,71 @@ export function AdminHome({
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
   const [panel, setPanel] = useState<"levels" | "live">("levels")
-  const [section, setSection] = useState<"plans" | "accounts" | "access">("plans")
+  const [section, setSection] = useState<"plans" | "offers" | "accounts" | "access">("plans")
+  const [promoActive, setPromoActive] = useState(false)
+  const [promoTitle, setPromoTitle] = useState("")
+  const [promoDesc, setPromoDesc] = useState("")
+  const [promoEndsAt, setPromoEndsAt] = useState("")
+  const [promoDiscounts, setPromoDiscounts] = useState<Record<string, string>>({})
   const [featureSubject, setFeatureSubject] = useState<
     "fundamentos" | "bases" | "objetos" | "software" | "shared"
   >("fundamentos")
 
   async function load() {
-    const [features, listed, gates, lifetime] = await Promise.all([
+    const [features, listed, gates, lifetime, promo] = await Promise.all([
       api.planCatalog(),
       api.plans(),
       api.signup(),
       api.messageLifetime(),
+      api.promo(),
     ])
     setCatalog(features.results)
     setPlans(listed.results)
     setSignup(gates)
     setLifetimeHours(String(lifetime.hours))
+    setPromoActive(promo.is_active)
+    setPromoTitle(promo.title)
+    setPromoDesc(promo.description)
+    setPromoEndsAt(promo.ends_at ? new Date(promo.ends_at).toISOString().slice(0, 16) : "")
+    const mapped: Record<string, string> = {}
+    for (const [k, v] of Object.entries(promo.discounts)) mapped[k] = String(v)
+    setPromoDiscounts(mapped)
+  }
+
+  async function savePromo(event: FormEvent) {
+    event.preventDefault()
+    setError("")
+    setNotice("")
+    const discounts: Record<string, number> = {}
+    for (const [planId, raw] of Object.entries(promoDiscounts)) {
+      const trimmed = raw.trim()
+      if (!trimmed) continue
+      const num = Number(trimmed)
+      if (!Number.isInteger(num) || num < 0 || num > 99) {
+        setError("El descuento debe ser un número entero entre 0 y 99.")
+        return
+      }
+      if (num > 0) discounts[planId] = num
+    }
+    try {
+      const saved = await api.updatePromo({
+        is_active: promoActive,
+        title: promoTitle.trim(),
+        description: promoDesc.trim(),
+        ends_at: promoEndsAt ? new Date(promoEndsAt).toISOString() : null,
+        discounts,
+      })
+      setPromoActive(saved.is_active)
+      setPromoTitle(saved.title)
+      setPromoDesc(saved.description)
+      setPromoEndsAt(saved.ends_at ? new Date(saved.ends_at).toISOString().slice(0, 16) : "")
+      const mapped: Record<string, string> = {}
+      for (const [k, v] of Object.entries(saved.discounts)) mapped[k] = String(v)
+      setPromoDiscounts(mapped)
+      setNotice("Oferta guardada.")
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : t("requestError"))
+    }
   }
 
   async function loadPeople(nextPage: number, nextQuery = query) {
@@ -326,6 +375,9 @@ export function AdminHome({
           <button type="button" aria-current={section === "plans" ? "page" : undefined} onClick={() => setSection("plans")}>
             {t("levels")}
           </button>
+          <button type="button" aria-current={section === "offers" ? "page" : undefined} onClick={() => setSection("offers")}>
+            Ofertas
+          </button>
           <button type="button" aria-current={section === "accounts" ? "page" : undefined} onClick={() => setSection("accounts")}>
             {t("accounts")}
           </button>
@@ -333,6 +385,99 @@ export function AdminHome({
             {t("adminAccess")}
           </button>
         </nav>
+        {section === "offers" ? (
+        <section className="admin-block">
+          <h2>Ofertas especiales</h2>
+          <p className="note">Configura la vigencia, el título, la descripción y el porcentaje de descuento por nivel.</p>
+          <form className="admin-offer-form" onSubmit={(event) => void savePromo(event)}>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={promoActive}
+                onChange={(event) => setPromoActive(event.target.checked)}
+              />
+              Activar oferta especial en Crear cuenta
+            </label>
+            <div className="admin-fields">
+              <label>
+                Título de la oferta
+                <input
+                  value={promoTitle}
+                  placeholder="Ej. Aprovecha el precio especial de la Hora loca"
+                  onChange={(event) => setPromoTitle(event.target.value)}
+                />
+              </label>
+              <label>
+                Termina el (fecha y hora)
+                <input
+                  type="datetime-local"
+                  value={promoEndsAt}
+                  onChange={(event) => setPromoEndsAt(event.target.value)}
+                />
+              </label>
+            </div>
+            <label>
+              Descripción
+              <textarea
+                rows={2}
+                value={promoDesc}
+                placeholder="Ej. Impulsa tu aprendizaje con precio especial por tiempo limitado."
+                onChange={(event) => setPromoDesc(event.target.value)}
+              />
+            </label>
+            <div className="plan-columns">
+              {(["student", "teacher"] as const).map((audience) => (
+                <div key={audience}>
+                  <h3>{t(audience)}</h3>
+                  <ul className="plan-list">
+                    {plans
+                      .filter((plan) => plan.audience === audience && plan.price_cents > 0)
+                      .map((plan) => {
+                        const raw = promoDiscounts[plan.id] ?? ""
+                        const pct = Number(raw) > 0 && Number(raw) < 100 ? Number(raw) : 0
+                        const finalCents = Math.round((plan.price_cents * (100 - pct)) / 100)
+                        const savingsCents = plan.price_cents - finalCents
+                        return (
+                          <li key={plan.id} className="offer-plan-row">
+                            <div>
+                              <strong>{plan.name}</strong>
+                              <span className="note">
+                                {" "}
+                                ${(plan.price_cents / 100).toFixed(0)} {plan.currency}
+                                {pct > 0
+                                  ? ` → $${(finalCents / 100).toFixed(0)} ${plan.currency} (ahorras $${(savingsCents / 100).toFixed(0)})`
+                                  : ""}
+                              </span>
+                            </div>
+                            <label className="offer-pct-field">
+                              % descuento
+                              <input
+                                type="number"
+                                min={0}
+                                max={99}
+                                inputMode="numeric"
+                                value={raw}
+                                placeholder="0"
+                                onChange={(event) =>
+                                  setPromoDiscounts((prev) => ({ ...prev, [plan.id]: event.target.value }))
+                                }
+                              />
+                            </label>
+                          </li>
+                        )
+                      })}
+                  </ul>
+                </div>
+              ))}
+            </div>
+            <div>
+              <button className="primary" type="submit">
+                Guardar oferta
+              </button>
+            </div>
+          </form>
+        </section>
+        ) : null}
         {section === "access" ? (<>
         <section className="admin-block">
           <h2>{t("signupTitle")}</h2>

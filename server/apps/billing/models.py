@@ -82,3 +82,18 @@ class DailyExecution(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user_id} {self.day} ×{self.count}"
+
+
+class PromoOffer(models.Model):
+    """Configuración única de ofertas especiales y descuentos por plan."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    is_active = models.BooleanField(default=False)
+    title = models.CharField(max_length=120, blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    ends_at = models.DateTimeField(null=True, blank=True)
+    discounts = models.JSONField(default=dict)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        return self.title or "Oferta especial"

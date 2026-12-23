@@ -16,8 +16,10 @@ from apps.billing.services import (
     consume_execution,
     create_plan,
     plan_payload,
+    promo_payload,
     set_blocked,
     update_plan,
+    update_promo_offer,
     user_row,
 )
 from apps.http import client_ip, current_user, object_body
@@ -40,7 +42,19 @@ class PublicPlansView(APIView):
         return Response({
             "plans": [plan_payload(plan) for plan in active],
             "catalog": catalog_payload(),
+            "promo": promo_payload(),
         })
+
+
+class PromoOfferView(APIView):
+    def get(self, request: Request) -> Response:
+        _admin(request)
+        return Response(promo_payload())
+
+    def patch(self, request: Request) -> Response:
+        _admin(request)
+        offer = update_promo_offer(object_body(request.data))
+        return Response(promo_payload(offer))
 
 
 class CatalogView(APIView):

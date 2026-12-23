@@ -168,6 +168,15 @@ export type BillingPlan = {
   sort_order: number
 }
 
+export type PromoOffer = {
+  is_active: boolean
+  active_now: boolean
+  title: string
+  description: string
+  ends_at: string | null
+  discounts: Record<string, number>
+}
+
 export type BillingPlanInput = {
   code?: string
   name: string
@@ -1491,7 +1500,10 @@ export const api = {
     request<{ limit: number | null; used: number; remaining: number | null }>("/api/v1/usage/execution/", {
       method: "POST",
     }),
-  publicPlans: () => request<{ plans: BillingPlan[]; catalog: PlanFeature[] }>("/api/v1/billing/public-plans/"),
+  publicPlans: () => request<{ plans: BillingPlan[]; catalog: PlanFeature[]; promo: PromoOffer }>("/api/v1/billing/public-plans/"),
+  promo: () => request<PromoOffer>("/api/v1/billing/promo/"),
+  updatePromo: (body: Partial<Omit<PromoOffer, "active_now">>) =>
+    request<PromoOffer>("/api/v1/billing/promo/", { method: "PATCH", body: JSON.stringify(body) }),
   planCatalog: () => request<{ results: PlanFeature[] }>("/api/v1/billing/catalog/"),
   plans: () => request<{ results: BillingPlan[] }>("/api/v1/billing/plans/"),
   createPlan: (body: BillingPlanInput) =>

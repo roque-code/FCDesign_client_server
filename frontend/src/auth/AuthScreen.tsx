@@ -7,6 +7,7 @@ import {
   type BillingPlan,
   type PendingConfirmation,
   type PlanFeature,
+  type PromoOffer,
   type Role,
   type SignupPolicy,
 } from "../api"
@@ -39,12 +40,21 @@ function readLaunch(): URLSearchParams {
   return new URLSearchParams(raw.startsWith("?") ? raw.slice(1) : raw)
 }
 
-function formatPlanPrice(plan: BillingPlan): { main: string; period: string } {
-  if (plan.price_cents === 0) return { main: "$0", period: "Gratis" }
-  const amount = (plan.price_cents / 100).toLocaleString("es-MX", {
-    minimumFractionDigits: plan.price_cents % 100 === 0 ? 0 : 2,
+function formatMoney(cents: number, currency: string): string {
+  const amount = (cents / 100).toLocaleString("es-MX", {
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   })
+  return `$${amount} ${currency}`
+}
+
+function formatPlanPrice(plan: BillingPlan, discountPct = 0): {
+  main: string
+  period: string
+  original: string | null
+  savings: string | null
+} {
+  if (plan.price_cents === 0) return { main: "$0", period: "Gratis", original: null, savings: null }
   const period =
     plan.period_days === 365 || plan.period_days === 360
       ? "/año"
@@ -53,7 +63,29 @@ function formatPlanPrice(plan: BillingPlan): { main: string; period: string } {
         : plan.period_days > 0
           ? `/${plan.period_days} días`
           : ""
-  return { main: `$${amount} ${plan.currency}`, period }
+  if (discountPct > 0 && discountPct < 100) {
+    const finalCents = Math.round((plan.price_cents * (100 - discountPct)) / 100)
+    const savingsCents = plan.price_cents - finalCents
+    return {
+      main: formatMoney(finalCents, plan.currency),
+      period,
+      original: formatMoney(plan.price_cents, plan.currency),
+      savings: `Ahorras ${formatMoney(savingsCents, plan.currency)}`,
+    }
+  }
+  return { main: formatMoney(plan.price_cents, plan.currency), period, original: null, savings: null }
+}
+
+function countdownParts(endsAt: string | null, nowMs: number): { d: string; h: string; m: string; s: string } | null {
+  if (!endsAt) return null
+  const diff = Math.max(0, Math.floor((new Date(endsAt).getTime() - nowMs) / 1000))
+  if (diff <= 0) return null
+  const d = Math.floor(diff / 86400)
+  const h = Math.floor((diff % 86400) / 3600)
+  const m = Math.floor((diff % 3600) / 60)
+  const s = diff % 60
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return { d: pad(d), h: pad(h), m: pad(m), s: pad(s) }
 }
 
 function planHighlights(plan: BillingPlan, catalog: PlanFeature[]): string[] {
@@ -94,6 +126,8 @@ export function AuthScreen({
   const [signup, setSignup] = useState<SignupPolicy | null>(null)
   const [plans, setPlans] = useState<BillingPlan[]>([])
   const [catalog, setCatalog] = useState<PlanFeature[]>([])
+  const [promo, setPromo] = useState<PromoOffer | null>(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [selectedPlanId, setSelectedPlanId] = useState("")
   const [message, setMessage] = useState(storedPending?.message || notice)
   const [error, setError] = useState("")
@@ -119,6 +153,7 @@ export function AuthScreen({
         if (cancel) return
         setPlans(data.plans)
         setCatalog(data.catalog)
+        setPromo(data.promo)
       },
       () => undefined,
     )
@@ -131,6 +166,16 @@ export function AuthScreen({
   const activeRole: Role = openRoles.length === 1 ? openRoles[0] : role
   const rolePlans = plans.filter((item) => item.audience === activeRole)
   const selectedPlan = rolePlans.find((item) => item.id === selectedPlanId) ?? rolePlans.find((item) => item.is_default) ?? rolePlans[0] ?? null
+  const promoLive = Boolean(
+    promo?.active_now && (!promo.ends_at || new Date(promo.ends_at).getTime() > nowMs),
+  )
+  const timer = promoLive ? countdownParts(promo?.ends_at ?? null, nowMs) : null
+
+  useEffect(() => {
+    if (!promo?.active_now || !promo.ends_at) return
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [promo?.active_now, promo?.ends_at])
 
   useEffect(() => {
     if (rolePlans.length === 0) return
@@ -266,6 +311,21 @@ export function AuthScreen({
               )}
               {rolePlans.length > 0 && (
                 <div className="auth-plans" role="radiogroup" aria-label="Planes disponibles">
+                  {promoLive && (promo?.title || promo?.description || timer) ? (
+                    <div className="auth-promo">
+                      {timer ? (
+                        <div className="auth-promo-timer" aria-label="Tiempo restante de la oferta">
+                          <span>El precio especial termina en:</span>
+                          <span className="timer-chip"><strong>{timer.d}</strong> días</span>
+                          <span className="timer-chip"><strong>{timer.h}</strong> horas</span>
+                          <span className="timer-chip"><strong>{timer.m}</strong> min</span>
+                          <span className="timer-chip"><strong>{timer.s}</strong> seg</span>
+                        </div>
+                      ) : null}
+                      {promo?.title ? <strong className="auth-promo-title">{promo.title}</strong> : null}
+                      {promo?.description ? <p className="auth-promo-desc">{promo.description}</p> : null}
+                    </div>
+                  ) : null}
                   <p className="auth-plans-title">
                     {activeRole === "teacher" ? "Elige tu plan de docente" : "Elige tu plan de estudiante"}
                   </p>
@@ -273,7 +333,8 @@ export function AuthScreen({
                     {rolePlans.map((plan) => {
                       const chosen = selectedPlan?.id === plan.id
                       const recommended = plan.is_recommended
-                      const price = formatPlanPrice(plan)
+                      const discountPct = promoLive ? (promo?.discounts[plan.id] ?? 0) : 0
+                      const price = formatPlanPrice(plan, discountPct)
                       const highlights = planHighlights(plan, catalog)
                       return (
                         <button
@@ -293,6 +354,12 @@ export function AuthScreen({
                             <strong>{price.main}</strong>
                             <span>{price.period}</span>
                           </div>
+                          {price.original && price.savings ? (
+                            <div className="plan-discount">
+                              <s>{price.original}</s>
+                              <strong>{price.savings}</strong>
+                            </div>
+                          ) : null}
                           <ul className="plan-features">
                             {highlights.slice(0, 6).map((item) => (
                               <li key={item}>{item}</li>
