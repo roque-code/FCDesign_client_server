@@ -563,10 +563,12 @@ export function UmlStudio({
   account,
   onAccount,
   onOpenCommunities,
+  onOpenLanguages,
 }: {
   account: Account
   onAccount: (account: Account) => void
   onOpenCommunities: () => void
+  onOpenLanguages: () => void
 }) {
   const locale = useLocale()
   const t = useT()
@@ -1315,6 +1317,16 @@ export function UmlStudio({
               {t("communities")}
             </button>
           ) : null}
+          <button
+            className="top-action"
+            type="button"
+            onClick={() => {
+              setJoinOpen(false)
+              onOpenLanguages()
+            }}
+          >
+            {t("foreignOpen")}
+          </button>
           <LeaveSubjectButton />
         </div>
       </header>

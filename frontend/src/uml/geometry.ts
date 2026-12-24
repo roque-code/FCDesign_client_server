@@ -117,12 +117,13 @@ export function frameOf(nodes: UmlNode[]): View {
   return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 }
 }
 
-export function cameraToFit(nodes: UmlNode[], width: number, height: number): Camera {
+export function cameraToFit(nodes: UmlNode[], width: number, height: number, minScale = 0.3): Camera {
   const frame = frameOf(nodes)
+  const scale = Math.min(width / frame.w, height / frame.h)
   return {
     cx: frame.x + frame.w / 2,
     cy: frame.y + frame.h / 2,
-    scale: clampScale(Math.min(width / frame.w, height / frame.h)),
+    scale: Math.min(2.6, Math.max(minScale, scale)),
   }
 }
 

@@ -2065,6 +2065,8 @@ button.fold {
   background: var(--sheet);
 }
 .peek-code > .note { margin: 0.6rem; }
+.peek-diagram { position: relative; min-height: 14rem; }
+.peek-diagram .uml-canvas { pointer-events: none; }
 .peek-code .editor-host { height: 100%; }
 .peek-code .cm-content { white-space: pre-wrap; overflow-wrap: anywhere; flex-shrink: 1; }
 .programs-own > button {

@@ -50,7 +50,7 @@ describe("materia de programación orientada a objetos", () => {
     const html = renderToStaticMarkup(
       <LocaleProvider locale="es">
         <LeaveSubjectProvider leave={() => undefined}>
-          <UmlStudio account={account()} onAccount={() => undefined} onOpenCommunities={() => undefined} />
+          <UmlStudio account={account()} onAccount={() => undefined} onOpenCommunities={() => undefined} onOpenLanguages={() => undefined} />
         </LeaveSubjectProvider>
       </LocaleProvider>,
     )
@@ -78,6 +78,7 @@ describe("materia de programación orientada a objetos", () => {
     expect(html).toContain("Ajustar figuras")
     expect(html).toContain("Suelta aquí las figuras")
     expect(html).toContain(">Materias<")
+    expect(html).toContain(">Lenguajes<")
     expect(html).toContain(">Unirme<")
     expect(html).not.toContain(">Comunidades<")
     expect(html).not.toContain(">Alumnos<")
@@ -94,7 +95,7 @@ describe("materia de programación orientada a objetos", () => {
     const html = renderToStaticMarkup(
       <LocaleProvider locale="es">
         <LeaveSubjectProvider leave={() => undefined}>
-          <UmlStudio account={teacher} onAccount={() => undefined} onOpenCommunities={() => undefined} />
+          <UmlStudio account={teacher} onAccount={() => undefined} onOpenCommunities={() => undefined} onOpenLanguages={() => undefined} />
         </LeaveSubjectProvider>
       </LocaleProvider>,
     )
@@ -106,7 +107,7 @@ describe("materia de programación orientada a objetos", () => {
     const hidden = renderToStaticMarkup(
       <LocaleProvider locale="es">
         <LeaveSubjectProvider leave={() => undefined}>
-          <UmlStudio account={teacher} onAccount={() => undefined} onOpenCommunities={() => undefined} />
+          <UmlStudio account={teacher} onAccount={() => undefined} onOpenCommunities={() => undefined} onOpenLanguages={() => undefined} />
         </LeaveSubjectProvider>
       </LocaleProvider>,
     )

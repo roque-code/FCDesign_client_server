@@ -253,8 +253,16 @@ function openNassi(payload: { name?: string; source?: string; semicolons: boolea
   ) : subject === "objetos" ? (
     <LeaveSubjectProvider leave={leaveSubject}>
       <div className="screen-slot" hidden={screen !== "editor"}>
-        <UmlStudio account={account} onAccount={holdAccount} onOpenCommunities={() => setScreen("communities")} />
+        <UmlStudio
+          account={account}
+          onAccount={holdAccount}
+          onOpenCommunities={() => setScreen("communities")}
+          onOpenLanguages={() => setScreen("languages")}
+        />
       </div>
+      {screen === "languages" && (
+        <ForeignBench account={account} onAccount={holdAccount} onBack={backToEditor} peek="diagram" />
+      )}
       {screen === "communities" && (
         <CommunitiesPanel account={account} onAccount={holdAccount} onBack={backToEditor} />
       )}

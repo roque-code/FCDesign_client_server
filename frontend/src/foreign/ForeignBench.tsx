@@ -35,6 +35,7 @@ import { Logo } from "../shell/Logo"
 import { Splitter } from "../shell/Splitter"
 import { LeaveSubjectButton } from "../subjects/leave"
 import { groupNames, studentLabel, studentsIn } from "../workbench/studentGroups"
+import { DiagramPeek } from "../uml/DiagramPeek"
 import { AlgorithmPeek } from "./AlgorithmPeek"
 import { runLanguageCases } from "./cases"
 import { ForeignEditor } from "./ForeignEditor"
@@ -79,12 +80,15 @@ export function ForeignBench({
   account,
   onAccount,
   onBack,
+  peek = "algorithm",
 }: {
   account: Account
   onAccount: (account: Account) => void
   onBack: () => void
+  peek?: "algorithm" | "diagram"
 }) {
   const t = useT()
+  const diagramPeek = peek === "diagram"
   const [language, setLanguage] = useState<ForeignLanguage>("python")
   const [source, setSource] = useState(() => draftOf("python"))
   const [stdin, setStdin] = useState("")
@@ -718,7 +722,7 @@ export function ForeignBench({
               {t("zoneCode")}
             </button>
             <button type="button" aria-pressed={zone === "algorithm"} onClick={() => setZone("algorithm")}>
-              {t("algorithm")}
+              {diagramPeek ? t("diagram") : t("algorithm")}
             </button>
           </div>
           <LeaveSubjectButton />
@@ -1043,23 +1047,35 @@ export function ForeignBench({
             {result ? `${result.stderr}${result.stdout}` : ""}
           </pre>
         </div>
-        {showPeek && splitter("peek", t("adjustAlgorithms"), -1)}
+        {showPeek && splitter("peek", diagramPeek ? t("adjustDiagrams") : t("adjustAlgorithms"), -1)}
         <aside className="sidebar foreign-peek" id="algoritmos">
           <div className="sidebar-head">
-            <h2>{t("algorithms")}</h2>
+            <h2>{diagramPeek ? t("umlClassDiagram") : t("algorithms")}</h2>
             <button
               type="button"
               className="fold"
               aria-expanded={peekOpen}
               aria-controls="algoritmos-contenido"
-              aria-label={peekOpen ? t("hideAlgorithms") : t("showAlgorithms")}
+              aria-label={
+                peekOpen
+                  ? diagramPeek
+                    ? t("hideDiagrams")
+                    : t("hideAlgorithms")
+                  : diagramPeek
+                    ? t("showDiagrams")
+                    : t("showAlgorithms")
+              }
               onClick={() => setPeekOpen((open) => !open)}
             >
               {peekOpen ? "−" : "+"}
             </button>
           </div>
           <div className="sidebar-body peek-body" id="algoritmos-contenido">
-            <AlgorithmPeek students={students} seeStudents={seeStudents} />
+            {diagramPeek ? (
+              <DiagramPeek students={students} seeStudents={seeStudents} />
+            ) : (
+              <AlgorithmPeek students={students} seeStudents={seeStudents} />
+            )}
           </div>
         </aside>
       </div>
