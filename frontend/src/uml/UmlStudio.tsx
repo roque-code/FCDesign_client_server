@@ -1,10 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react"
 
-import type { Account } from "../api"
+import type { Account, Translation } from "../api"
 import { translate, useLocale, useT, type MessageKey } from "../i18n"
+import { TranslateDialog } from "../workbench/TranslateDialog"
 import { AccountIdentity } from "../shell/Identity"
 import { Logo } from "../shell/Logo"
 import { LeaveSubjectButton } from "../subjects/leave"
+import { downloadDiagram, downloadPdf, downloadPng, downloadSvg } from "./export"
 import { vehicleExample } from "./example"
 import {
   cameraToFit,
@@ -26,6 +28,7 @@ import {
   emptyAttribute,
   emptyMethod,
   emptyParam,
+  newId,
   placeNode,
   removeNode,
   showsMultiplicity,
@@ -41,7 +44,8 @@ import {
   type Visibility,
 } from "./model"
 import { Glyph, LineIcon } from "./shapes"
-import { createEmpty, readStore, writeStore, type UmlProject, type UmlStore } from "./store"
+import { createEmpty, parseDiagramFile, readStore, writeStore, type UmlProject, type UmlStore } from "./store"
+import { translateDiagram } from "./translate"
 import { UmlCanvas } from "./UmlCanvas"
 import "./uml.css"
 
@@ -554,8 +558,13 @@ export function UmlStudio({
   const [ghost, setGhost] = useState<{ kind: NodeKind; x: number; y: number } | null>(null)
   const [camera, setCamera] = useState<Camera>({ cx: 560, cy: 340, scale: 1 })
   const [viewport, setViewport] = useState({ width: 960, height: 640 })
+  const [translateOpen, setTranslateOpen] = useState(false)
+  const [translations, setTranslations] = useState<Translation[]>([])
+  const [menuOpen, setMenuOpen] = useState(false)
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const gestureRef = useRef<Gesture | null>(null)
   const chooseRef = useRef<(id: string) => void>(() => undefined)
@@ -626,6 +635,23 @@ export function UmlStudio({
   useEffect(() => {
     writeStore(store)
   }, [store])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    function onPointer(event: PointerEvent) {
+      if (menuRef.current?.contains(event.target as Node)) return
+      setMenuOpen(false)
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenuOpen(false)
+    }
+    window.addEventListener("pointerdown", onPointer)
+    window.addEventListener("keydown", onKey)
+    return () => {
+      window.removeEventListener("pointerdown", onPointer)
+      window.removeEventListener("keydown", onKey)
+    }
+  }, [menuOpen])
 
   useEffect(() => {
     if (!notice) return
@@ -841,6 +867,7 @@ export function UmlStudio({
     const target = event.target
     if (target instanceof HTMLElement && target.closest("input, textarea, select")) return
     if (event.key === "Escape") {
+      setMenuOpen(false)
       setPendingId(null)
       setCursor(null)
       setNotice("")
@@ -864,6 +891,63 @@ export function UmlStudio({
     setCursor(null)
     setNotice("")
     requestAnimationFrame(() => fit(sample.nodes))
+  }
+
+  function canvasSvg(): SVGSVGElement | null {
+    const svg = canvasRef.current?.querySelector("svg")
+    return svg instanceof SVGSVGElement ? svg : null
+  }
+
+  async function exportDiagram(kind: "json" | "svg" | "png" | "pdf") {
+    try {
+      if (kind === "json") {
+        await downloadDiagram(project)
+        return
+      }
+      const svg = canvasSvg()
+      if (!svg) throw new Error("svg")
+      if (kind === "svg") await downloadSvg(svg, project)
+      else if (kind === "png") await downloadPng(svg, project)
+      else await downloadPdf(svg, project)
+    } catch {
+      setNotice(t("umlExportFailed"))
+    }
+  }
+
+  async function openDiagram(file: File | undefined) {
+    if (!file) return
+    try {
+      const parsed = parseDiagramFile(JSON.parse(await file.text()))
+      if (!parsed) {
+        setNotice(t("umlOpenFailed"))
+        return
+      }
+      const name = parsed.name.trim() || t("umlProjectDefault")
+      if (project.nodes.length === 0 && project.edges.length === 0) {
+        updateProject((current) => ({ ...current, name, nodes: parsed.nodes, edges: parsed.edges }))
+      } else {
+        const created: UmlProject = {
+          id: newId(),
+          name: nextName(store.projects, name),
+          nodes: parsed.nodes,
+          edges: parsed.edges,
+        }
+        setStore((current) => ({ activeId: created.id, projects: [...current.projects, created] }))
+      }
+      setSelected(null)
+      setPendingId(null)
+      setCursor(null)
+      setTool("move")
+      setNotice("")
+      requestAnimationFrame(() => fit(parsed.nodes))
+    } catch {
+      setNotice(t("umlOpenFailed"))
+    }
+  }
+
+  function openTranslate() {
+    setTranslations(translateDiagram(project.nodes, project.edges))
+    setTranslateOpen(true)
   }
 
   function deleteActive() {
@@ -958,36 +1042,129 @@ export function UmlStudio({
               </button>
             </div>
           ) : (
-            <>
+            <div className="uml-menu" ref={menuRef}>
               <button
                 type="button"
                 className="top-action"
-                onClick={() => {
-                  const created = createEmpty(nextName(store.projects, t("umlProjectDefault")))
-                  setStore((current) => ({ activeId: created.id, projects: [...current.projects, created] }))
-                  setSelected(null)
-                  setPendingId(null)
-                  setCursor(null)
-                  setTool("move")
-                  setNotice("")
-                }}
+                aria-expanded={menuOpen}
+                aria-controls="uml-diagrama-menu"
+                aria-haspopup="menu"
+                onClick={() => setMenuOpen((open) => !open)}
               >
-                {t("umlNewProject")}
+                {t("umlClassDiagram")}
               </button>
-              <button
-                type="button"
-                className="top-action"
-                onClick={() => {
-                  if (project.nodes.length === 0) loadExample()
-                  else setConfirm("example")
+              {menuOpen ? (
+                <div className="uml-menu-list" id="uml-diagrama-menu" role="menu" aria-label={t("umlClassDiagram")}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const created = createEmpty(nextName(store.projects, t("umlProjectDefault")))
+                      setStore((current) => ({ activeId: created.id, projects: [...current.projects, created] }))
+                      setSelected(null)
+                      setPendingId(null)
+                      setCursor(null)
+                      setTool("move")
+                      setNotice("")
+                      setMenuOpen(false)
+                    }}
+                  >
+                    {t("umlNewProject")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      if (project.nodes.length === 0) loadExample()
+                      else setConfirm("example")
+                    }}
+                  >
+                    {t("umlExample")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      setConfirm("delete")
+                    }}
+                  >
+                    {t("umlDeleteProject")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      void exportDiagram("json")
+                    }}
+                  >
+                    {t("umlDownload")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      void exportDiagram("svg")
+                    }}
+                  >
+                    SVG
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      void exportDiagram("png")
+                    }}
+                  >
+                    PNG
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      void exportDiagram("pdf")
+                    }}
+                  >
+                    PDF
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      fileRef.current?.click()
+                    }}
+                  >
+                    {t("umlOpen")}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      openTranslate()
+                    }}
+                  >
+                    {t("translate")}
+                  </button>
+                </div>
+              ) : null}
+              <input
+                ref={fileRef}
+                className="uml-file"
+                type="file"
+                accept=".json,application/json"
+                onChange={(event) => {
+                  void openDiagram(event.target.files?.[0])
+                  event.target.value = ""
                 }}
-              >
-                {t("umlExample")}
-              </button>
-              <button type="button" className="top-action" onClick={() => setConfirm("delete")}>
-                {t("umlDeleteProject")}
-              </button>
-            </>
+              />
+            </div>
           )}
         </div>
         <div className="actions">
@@ -1099,6 +1276,18 @@ export function UmlStudio({
         <div className="uml-ghost" style={{ left: ghost.x, top: ghost.y }}>
           <Glyph kind={ghost.kind} />
         </div>
+      ) : null}
+      {translateOpen ? (
+        <TranslateDialog
+          translations={translations}
+          diagnostics={[]}
+          busy={false}
+          failure=""
+          filename={project.name || t("umlProjectDefault")}
+          title={t("umlTranslateTitle")}
+          note={t("umlTranslateNote")}
+          onClose={() => setTranslateOpen(false)}
+        />
       ) : null}
     </div>
   )

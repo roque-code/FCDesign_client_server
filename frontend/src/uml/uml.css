@@ -35,6 +35,44 @@
   font-size: 0.86rem;
 }
 
+.uml-file {
+  display: none;
+}
+
+.uml-menu {
+  position: relative;
+}
+
+.uml-menu-list {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 6;
+  display: grid;
+  gap: 0.15rem;
+  min-width: 12.5rem;
+  padding: 0.4rem;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.uml-menu-list button {
+  justify-content: flex-start;
+  text-align: left;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  padding: 0.38rem 0.55rem;
+}
+
+.uml-menu-list button:hover,
+.uml-menu-list button:focus-visible {
+  background: var(--hover);
+}
+
 .uml-canvas-wrap {
   position: relative;
   min-width: 0;

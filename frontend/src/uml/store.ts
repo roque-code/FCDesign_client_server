@@ -162,7 +162,7 @@ function parseEdge(value: unknown, nodeIds: Set<string>): UmlEdge | null {
   }
 }
 
-function parseProject(value: unknown): UmlProject | null {
+export function parseProject(value: unknown): UmlProject | null {
   if (!value || typeof value !== "object") return null
   const record = value as Record<string, unknown>
   if (typeof record.id !== "string" || !Array.isArray(record.nodes) || !Array.isArray(record.edges)) return null
@@ -215,6 +215,30 @@ export function readStore(): UmlStore | null {
   } catch {
     return null
   }
+}
+
+export function serializeDiagram(project: UmlProject): string {
+  return `${JSON.stringify(
+    { kind: "traza.uml", version: 1, name: project.name, nodes: project.nodes, edges: project.edges },
+    null,
+    2,
+  )}\n`
+}
+
+export function parseDiagramFile(value: unknown): UmlProject | null {
+  if (!value || typeof value !== "object") return null
+  const record = value as Record<string, unknown>
+  if (record.kind === "traza.uml" || (Array.isArray(record.nodes) && Array.isArray(record.edges))) {
+    return parseProject({
+      id: typeof record.id === "string" ? record.id : newId(),
+      name: typeof record.name === "string" && record.name.trim() ? record.name : "Diagrama",
+      nodes: record.nodes,
+      edges: record.edges,
+    })
+  }
+  const store = parseStore(value)
+  if (!store) return null
+  return store.projects.find((project) => project.id === store.activeId) ?? store.projects[0] ?? null
 }
 
 export function writeStore(store: UmlStore): void {

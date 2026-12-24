@@ -10,6 +10,8 @@ export function TranslateDialog({
   busy,
   failure,
   filename,
+  title,
+  note,
   onClose,
 }: {
   translations: Translation[]
@@ -17,6 +19,8 @@ export function TranslateDialog({
   busy: boolean
   failure: string
   filename: string
+  title?: string
+  note?: string
   onClose: () => void
 }) {
   const t = useT()
@@ -76,7 +80,7 @@ export function TranslateDialog({
         onClick={(event) => event.stopPropagation()}
       >
         <header>
-          <h2 id="translate-title">{t("translateTitle")}</h2>
+          <h2 id="translate-title">{title ?? t("translateTitle")}</h2>
           <div className="translate-header-actions">
             <button type="button" aria-pressed={expanded} onClick={() => setExpanded((value) => !value)}>
               {expanded ? t("translateRestore") : t("translateExpand")}
@@ -86,7 +90,7 @@ export function TranslateDialog({
             </button>
           </div>
         </header>
-        <p>{t("translateNote")}</p>
+        <p>{note ?? t("translateNote")}</p>
         {failure && <p className="error">{failure}</p>}
         {busy && <p>{t("loading")}</p>}
         {errors.length > 0 && (
