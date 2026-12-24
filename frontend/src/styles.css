@@ -166,12 +166,32 @@ h1, h2 { font-weight: 650; letter-spacing: -0.02em; }
 .auth {
   min-height: 0;
   height: 100%;
-  display: grid;
-  place-items: center;
-  padding: 2rem 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 1.5rem 1rem;
   background:
     radial-gradient(ellipse 80% 50% at 50% -10%, rgba(79, 70, 229, 0.16), transparent 60%),
     var(--paper);
+}
+
+.auth > .card {
+  margin: auto 0;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 640px) {
+  .auth {
+    padding: 0.9rem 0.65rem;
+  }
+  .card {
+    padding: 1.2rem 1rem 1.1rem;
+  }
+  .auth-plans-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .card {
