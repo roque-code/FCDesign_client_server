@@ -28,6 +28,7 @@ INSTALLED_APPS = [
     "apps.editor",
     "apps.language",
     "apps.projects",
+    "apps.diagrams",
     "apps.executions",
     "apps.flowcharts",
     "apps.audit",

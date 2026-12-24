@@ -1,10 +1,13 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react"
 
-import { accessOf, api, ApiError, type Account, type Translation } from "../api"
+import { accessOf, api, ApiError, type Account, type ClassroomStudent, type Translation } from "../api"
 import { translate, translatedMessage, useLocale, useT, type MessageKey } from "../i18n"
+import { browserStorage, clamp, followPointer, readLayout, writeLayout } from "../panes"
 import { TranslateDialog } from "../workbench/TranslateDialog"
+import { groupNames, studentLabel, studentsIn } from "../workbench/studentGroups"
 import { AccountIdentity } from "../shell/Identity"
 import { Logo } from "../shell/Logo"
+import { Splitter } from "../shell/Splitter"
 import { LeaveSubjectButton } from "../subjects/leave"
 import { downloadDiagram, downloadPdf, downloadPng, downloadSvg } from "./export"
 import { vehicleExample } from "./example"
@@ -28,7 +31,6 @@ import {
   emptyAttribute,
   emptyMethod,
   emptyParam,
-  newId,
   placeNode,
   removeNode,
   showsMultiplicity,
@@ -44,7 +46,7 @@ import {
   type Visibility,
 } from "./model"
 import { Glyph, LineIcon } from "./shapes"
-import { createEmpty, parseDiagramFile, readStore, writeStore, type UmlProject, type UmlStore } from "./store"
+import { createEmpty, parseDiagramFile, projectFromApi, readStore, writeStore, type UmlProject, type UmlStore } from "./store"
 import { translateDiagram } from "./translate"
 import { UmlCanvas } from "./UmlCanvas"
 import "./uml.css"
@@ -67,6 +69,9 @@ const TOOLS: Tool[] = [
   "note",
 ]
 const MULTIPLICITIES = ["1", "0..1", "0..*", "1..*", "*"] as const
+const LAYOUT_KEY = "traza.uml.panes"
+const DEFAULT_LAYOUT = { projects: 256, palette: 336, projectsOpen: true, paletteOpen: true }
+const SAVE_MS = 800
 
 const REASONS: Record<ConnectReason, MessageKey> = {
   same: "umlSame",
@@ -133,6 +138,12 @@ function emptyStore(name: string): UmlStore {
   return { activeId: created.id, projects: [created] }
 }
 
+function storeFromApi(results: unknown[]): UmlStore | null {
+  const projects = results.map(projectFromApi).filter((item): item is UmlProject => item !== null)
+  if (projects.length === 0) return null
+  return { activeId: projects[0].id, projects }
+}
+
 function nextName(projects: UmlProject[], base: string): string {
   const names = new Set(projects.map((project) => project.name))
   if (!names.has(base)) return base
@@ -175,6 +186,7 @@ function Inspector({
   edges,
   types,
   nameRef,
+  readOnly,
   onNode,
   onEdge,
   onDelete,
@@ -186,6 +198,7 @@ function Inspector({
   edges: UmlEdge[]
   types: string[]
   nameRef: RefObject<HTMLInputElement | null>
+  readOnly: boolean
   onNode: (id: string, patch: Partial<UmlNode>) => void
   onEdge: (id: string, patch: Partial<UmlEdge>) => void
   onDelete: () => void
@@ -193,6 +206,13 @@ function Inspector({
 }) {
   const t = useT()
   const links = node ? edges.filter((item) => item.source === node.id || item.target === node.id) : []
+  if (readOnly && !node && !edge) {
+    return (
+      <div className="uml-inspector">
+        <p className="note">{t("readOnlyCode")}</p>
+      </div>
+    )
+  }
 
   function patchAttr(index: number, patch: Partial<UmlAttribute>) {
     if (!node) return
@@ -205,7 +225,7 @@ function Inspector({
   }
 
   return (
-    <div className="uml-inspector">
+    <fieldset className="uml-inspector" disabled={readOnly}>
       {node ? (
         <>
           <h2>{t(figureLabel(node.kind))}</h2>
@@ -527,14 +547,16 @@ function Inspector({
           ) : null}
         </>
       ) : null}
-      {node || edge ? (
+      {readOnly ? (
+        <p className="note">{t("readOnlyCode")}</p>
+      ) : node || edge ? (
         <button className="danger" type="button" onClick={onDelete}>
           {edge ? t("umlDeleteLine") : t("umlDelete")}
         </button>
       ) : (
         <p className="note">{t("umlHow")}</p>
       )}
-    </div>
+    </fieldset>
   )
 }
 
@@ -549,7 +571,8 @@ export function UmlStudio({
 }) {
   const locale = useLocale()
   const t = useT()
-  const [store, setStore] = useState<UmlStore>(() => readStore() ?? emptyStore(translate(locale, "umlProjectDefault")))
+  const [store, setStore] = useState<UmlStore>(() => readStore(account.id) ?? emptyStore(translate(locale, "umlProjectDefault")))
+  const [reviewStore, setReviewStore] = useState<UmlStore | null>(null)
   const [tool, setTool] = useState<Tool>("move")
   const [selected, setSelected] = useState<Selection | null>(null)
   const [pendingId, setPendingId] = useState<string | null>(null)
@@ -562,17 +585,30 @@ export function UmlStudio({
   const [viewport, setViewport] = useState({ width: 960, height: 640 })
   const [translateOpen, setTranslateOpen] = useState(false)
   const [translations, setTranslations] = useState<Translation[]>([])
-  const [menuOpen, setMenuOpen] = useState(false)
   const [joinOpen, setJoinOpen] = useState(false)
   const [joinCode, setJoinCode] = useState("")
   const [joinError, setJoinError] = useState("")
   const [joinMessage, setJoinMessage] = useState("")
+  const [projectName, setProjectName] = useState("")
+  const [students, setStudents] = useState<ClassroomStudent[]>([])
+  const [reviewGroup, setReviewGroup] = useState("")
+  const [reviewId, setReviewId] = useState<number | null>(null)
+  const [reviewedStudent, setReviewedStudent] = useState<ClassroomStudent | null>(null)
+  const layout = readLayout(browserStorage(), LAYOUT_KEY, DEFAULT_LAYOUT)
+  const [projectsOpen, setProjectsOpen] = useState(layout.projectsOpen)
+  const [paletteOpen, setPaletteOpen] = useState(layout.paletteOpen)
+  const [projectsWidth, setProjectsWidth] = useState(layout.projects)
+  const [paletteWidth, setPaletteWidth] = useState(layout.palette)
   const stageRef = useRef<HTMLDivElement>(null)
+  const workspaceRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
   const joinRef = useRef<HTMLDivElement>(null)
+  const saveTimer = useRef<number>(0)
+  const remoteRef = useRef(false)
   const access = accessOf(account)
+  const reviewing = reviewId !== null
+  const seeStudents = account.role === "teacher" && access.features.communities === true
   const nameRef = useRef<HTMLInputElement>(null)
   const gestureRef = useRef<Gesture | null>(null)
   const chooseRef = useRef<(id: string) => void>(() => undefined)
@@ -581,7 +617,8 @@ export function UmlStudio({
   const toolRef = useRef(tool)
   const pendingRef = useRef(pendingId)
 
-  const project = store.projects.find((item) => item.id === store.activeId) ?? store.projects[0]
+  const shown = reviewing ? (reviewStore ?? { activeId: "", projects: [] }) : store
+  const project = shown.projects.find((item) => item.id === shown.activeId) ?? shown.projects[0] ?? createEmpty(t("umlProjectDefault"))
   const view: View = viewFrom(camera, viewport.width, viewport.height)
   const viewRef = useRef(view)
   const projectRef = useRef(project)
@@ -601,6 +638,7 @@ export function UmlStudio({
   pointRef.current = pointFromClient
 
   function updateProject(change: (current: UmlProject) => UmlProject) {
+    if (reviewing) return
     setStore((current) => ({
       ...current,
       projects: current.projects.map((item) => (item.id === current.activeId ? change(item) : item)),
@@ -641,25 +679,85 @@ export function UmlStudio({
   }
 
   useEffect(() => {
-    writeStore(store)
-  }, [store])
+    writeStore(account.id, store)
+  }, [account.id, store])
 
   useEffect(() => {
-    if (!menuOpen) return
-    function onPointer(event: PointerEvent) {
-      if (menuRef.current?.contains(event.target as Node)) return
-      setMenuOpen(false)
+    writeLayout(browserStorage(), LAYOUT_KEY, {
+      projects: projectsWidth,
+      palette: paletteWidth,
+      projectsOpen,
+      paletteOpen,
+    })
+  }, [projectsWidth, paletteWidth, projectsOpen, paletteOpen])
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadOwn() {
+      try {
+        const listed = await api.classDiagrams()
+        if (cancelled) return
+        let next = storeFromApi(listed.results)
+        if (!next) {
+          const local = readStore(account.id)
+          if (local) {
+            const uploaded: UmlProject[] = []
+            for (const item of local.projects) {
+              try {
+                const created = await api.createClassDiagram(item.name || translate(locale, "umlProjectDefault"), {
+                  nodes: item.nodes,
+                  edges: item.edges,
+                })
+                const parsed = projectFromApi(created)
+                if (parsed) uploaded.push(parsed)
+              } catch {
+                /* Si el nombre ya existe o la cuenta no admite otro, se sigue con los que sí entraron. */
+              }
+            }
+            if (uploaded.length > 0) next = { activeId: uploaded[0].id, projects: uploaded }
+          }
+        }
+        if (!next) {
+          const created = await api.createClassDiagram(translate(locale, "umlProjectDefault"), { nodes: [], edges: [] })
+          const parsed = projectFromApi(created)
+          if (parsed) next = { activeId: parsed.id, projects: [parsed] }
+        }
+        if (!cancelled && next) {
+          setStore(next)
+          remoteRef.current = true
+        }
+      } catch {
+        remoteRef.current = false
+      }
     }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setMenuOpen(false)
-    }
-    window.addEventListener("pointerdown", onPointer)
-    window.addEventListener("keydown", onKey)
+    void loadOwn()
     return () => {
-      window.removeEventListener("pointerdown", onPointer)
-      window.removeEventListener("keydown", onKey)
+      cancelled = true
     }
-  }, [menuOpen])
+  }, [account.id, locale])
+
+  useEffect(() => {
+    if (!seeStudents) return
+    void api
+      .classroomStudents()
+      .then((page) => setStudents(page.results))
+      .catch(() => setStudents([]))
+  }, [seeStudents])
+
+  useEffect(() => {
+    if (reviewing || !remoteRef.current) return
+    window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => {
+      const current = store.projects.find((item) => item.id === store.activeId)
+      if (!current) return
+      void api
+        .saveClassDiagram(current.id, { name: current.name.trim() || translate(locale, "umlProjectDefault"), nodes: current.nodes, edges: current.edges })
+        .catch((caught: unknown) => {
+          setNotice(caught instanceof ApiError ? translatedMessage(caught.message) : translate(locale, "umlSaveFailed"))
+        })
+    }, SAVE_MS)
+    return () => window.clearTimeout(saveTimer.current)
+  }, [store, reviewing, locale])
 
   useEffect(() => {
     if (!joinOpen) return
@@ -733,6 +831,7 @@ export function UmlStudio({
         const x = snap(world.x - gesture.ox)
         const y = snap(world.y - gesture.oy)
         const nodeId = gesture.id
+        if (reviewing) return
         setStore((current) => ({
           ...current,
           projects: current.projects.map((item) =>
@@ -763,6 +862,7 @@ export function UmlStudio({
   }, [])
 
   function place(kind: NodeKind, x: number, y: number) {
+    if (reviewing) return
     const name = t(figureLabel(kind))
     const size = defaultSize(kind)
     const node = placeNode(kind, x, y, name, size)
@@ -775,7 +875,7 @@ export function UmlStudio({
   }
 
   function onFigurePointerDown(event: ReactPointerEvent<HTMLButtonElement>, kind: NodeKind) {
-    if (event.button !== 0) return
+    if (reviewing || event.button !== 0) return
     event.preventDefault()
     const pointerId = event.pointerId
     const startX = event.clientX
@@ -892,7 +992,6 @@ export function UmlStudio({
     const target = event.target
     if (target instanceof HTMLElement && target.closest("input, textarea, select")) return
     if (event.key === "Escape") {
-      setMenuOpen(false)
       setPendingId(null)
       setCursor(null)
       setNotice("")
@@ -901,13 +1000,14 @@ export function UmlStudio({
       else setSelected(null)
       return
     }
-    if ((event.key === "Delete" || event.key === "Backspace") && selected) {
+    if ((event.key === "Delete" || event.key === "Backspace") && selected && !reviewing) {
       event.preventDefault()
       removeSelected()
     }
   }
 
   function loadExample() {
+    if (reviewing) return
     const sample = vehicleExample()
     updateProject((current) => ({ ...current, nodes: sample.nodes, edges: sample.edges }))
     setConfirm(null)
@@ -940,7 +1040,7 @@ export function UmlStudio({
   }
 
   async function openDiagram(file: File | undefined) {
-    if (!file) return
+    if (!file || reviewing) return
     try {
       const parsed = parseDiagramFile(JSON.parse(await file.text()))
       if (!parsed) {
@@ -951,13 +1051,16 @@ export function UmlStudio({
       if (project.nodes.length === 0 && project.edges.length === 0) {
         updateProject((current) => ({ ...current, name, nodes: parsed.nodes, edges: parsed.edges }))
       } else {
-        const created: UmlProject = {
-          id: newId(),
-          name: nextName(store.projects, name),
+        const created = await api.createClassDiagram(nextName(store.projects, name), {
           nodes: parsed.nodes,
           edges: parsed.edges,
+        })
+        const next = projectFromApi(created)
+        if (!next) {
+          setNotice(t("umlOpenFailed"))
+          return
         }
-        setStore((current) => ({ activeId: created.id, projects: [...current.projects, created] }))
+        setStore((current) => ({ activeId: next.id, projects: [...current.projects, next] }))
       }
       setSelected(null)
       setPendingId(null)
@@ -976,20 +1079,135 @@ export function UmlStudio({
   }
 
   function deleteActive() {
+    if (reviewing) return
+    const current = store.projects.find((item) => item.id === store.activeId)
     const base = t("umlProjectDefault")
-    setStore((current) => {
-      const remaining = current.projects.filter((item) => item.id !== current.activeId)
-      if (remaining.length === 0) {
-        const fresh = createEmpty(base)
-        return { activeId: fresh.id, projects: [fresh] }
+    void (async () => {
+      if (current) {
+        try {
+          await api.deleteClassDiagram(current.id)
+        } catch (caught: unknown) {
+          setNotice(caught instanceof ApiError ? translatedMessage(caught.message) : t("umlSaveFailed"))
+          return
+        }
       }
-      return { activeId: remaining[0].id, projects: remaining }
-    })
-    setConfirm(null)
+      const remaining = store.projects.filter((item) => item.id !== store.activeId)
+      if (remaining.length === 0) {
+        try {
+          const created = await api.createClassDiagram(base, { nodes: [], edges: [] })
+          const parsed = projectFromApi(created) ?? createEmpty(base)
+          setStore({ activeId: parsed.id, projects: [parsed] })
+        } catch {
+          const fresh = createEmpty(base)
+          setStore({ activeId: fresh.id, projects: [fresh] })
+        }
+      } else {
+        setStore({ activeId: remaining[0].id, projects: remaining })
+      }
+      setConfirm(null)
+      setSelected(null)
+      setPendingId(null)
+      setCursor(null)
+      setNotice("")
+    })()
+  }
+
+  async function createNamedProject(event: { preventDefault: () => void }) {
+    event.preventDefault()
+    if (reviewing) return
+    const name = projectName.trim() || nextName(store.projects, t("umlProjectDefault"))
+    try {
+      const created = await api.createClassDiagram(name, { nodes: [], edges: [] })
+      const parsed = projectFromApi(created)
+      if (!parsed) return
+      setStore((current) => ({ activeId: parsed.id, projects: [...current.projects, parsed] }))
+      setProjectName("")
+      setSelected(null)
+      setPendingId(null)
+      setCursor(null)
+      setTool("move")
+    } catch (caught: unknown) {
+      setNotice(caught instanceof ApiError ? translatedMessage(caught.message) : t("umlSaveFailed"))
+    }
+  }
+
+  function chooseProject(id: string) {
+    const source = reviewing ? (reviewStore ?? { activeId: "", projects: [] }) : store
+    const next = source.projects.find((item) => item.id === id)
+    if (reviewing) setReviewStore((current) => (current ? { ...current, activeId: id } : current))
+    else setStore((current) => ({ ...current, activeId: id }))
     setSelected(null)
     setPendingId(null)
     setCursor(null)
-    setNotice("")
+    setTool("move")
+    if (next) requestAnimationFrame(() => fit(next.nodes))
+  }
+
+  function openReview(next: number | null) {
+    setReviewId(next)
+    setSelected(null)
+    setPendingId(null)
+    setCursor(null)
+    setConfirm(null)
+    if (next == null) {
+      setReviewedStudent(null)
+      setReviewStore(null)
+      return
+    }
+    const student = students.find((item) => item.id === next) ?? null
+    setReviewedStudent(student)
+    setReviewStore({ activeId: "", projects: [] })
+    void api
+      .studentClassDiagrams(next)
+      .then((work) => {
+        const loaded = storeFromApi(work.diagrams) ?? { activeId: "", projects: [] }
+        setReviewStore(loaded)
+        const first = loaded.projects[0]
+        if (first) requestAnimationFrame(() => fit(first.nodes))
+      })
+      .catch((caught: unknown) => {
+        setNotice(caught instanceof ApiError ? translatedMessage(caught.message) : t("umlOpenFailed"))
+        setReviewStore({ activeId: "", projects: [] })
+      })
+  }
+
+  function paneLimit(kind: "projects" | "palette") {
+    const box = workspaceRef.current?.getBoundingClientRect()
+    const min = kind === "projects" ? 168 : 200
+    if (!box) return { min, max: kind === "projects" ? 560 : 720 }
+    const other = kind === "projects" ? (paletteOpen ? paletteWidth : 56) : projectsOpen ? projectsWidth : 56
+    const max = Math.max(min, Math.round(box.width - other - 280 - 12))
+    return { min, max }
+  }
+
+  function setPane(kind: "projects" | "palette", next: number) {
+    const { min, max } = paneLimit(kind)
+    if (kind === "projects") setProjectsWidth(clamp(next, min, max))
+    else setPaletteWidth(clamp(next, min, max))
+  }
+
+  function dragPane(kind: "projects" | "palette", event: ReactPointerEvent<HTMLElement>) {
+    const workspace = workspaceRef.current
+    if (!workspace) return
+    followPointer(event, "x", (position) => {
+      const box = workspace.getBoundingClientRect()
+      setPane(kind, kind === "projects" ? position - box.left : box.right - position)
+    })
+  }
+
+  function paneSplitter(kind: "projects" | "palette", label: string, value: number) {
+    const { min, max } = paneLimit(kind)
+    return (
+      <Splitter
+        axis="x"
+        label={label}
+        value={value}
+        min={min}
+        max={max}
+        onPointerDown={(event) => dragPane(kind, event)}
+        onStep={(delta) => setPane(kind, kind === "projects" ? value + delta : value - delta)}
+      />
+    )
   }
 
   const selectedNode = selected?.type === "node" ? project.nodes.find((node) => node.id === selected.id) ?? null : null
@@ -1014,6 +1232,11 @@ export function UmlStudio({
   const status = notice || (linking && pendingId ? secondHint : "") || (linking ? firstHint : "")
   const mode = panning ? "is-panning" : tool === "move" ? "is-move" : "is-link"
   const types = [...DATA_TYPES, ...classNames(project.nodes)]
+  const shownGroup = reviewedStudent && !reviewedStudent.communities.includes(reviewGroup)
+    ? reviewedStudent.communities[0] ?? ""
+    : students.some((item) => item.communities.includes(reviewGroup)) ? reviewGroup : ""
+  const groupStudents = shownGroup ? studentsIn(students, shownGroup) : []
+  const listed = shown.projects
 
   return (
     <div className="shell uml-shell" ref={stageRef} tabIndex={-1} onKeyDown={onKeyDown}>
@@ -1024,174 +1247,6 @@ export function UmlStudio({
           </h1>
           <AccountIdentity account={account} onAccount={onAccount} stats="days" />
         </div>
-        <div className="uml-project">
-          <input
-            aria-label={t("umlProject")}
-            value={project.name}
-            maxLength={80}
-            spellCheck={false}
-            onChange={(event) => updateProject((current) => ({ ...current, name: event.target.value }))}
-            onBlur={(event) => {
-              if (!event.target.value.trim()) updateProject((current) => ({ ...current, name: t("umlProjectDefault") }))
-            }}
-          />
-          {store.projects.length > 1 ? (
-            <select
-              aria-label={t("umlProject")}
-              value={project.id}
-              onChange={(event) => {
-                const next = store.projects.find((item) => item.id === event.target.value)
-                setStore((current) => ({ ...current, activeId: event.target.value }))
-                setSelected(null)
-                setPendingId(null)
-                setCursor(null)
-                setTool("move")
-                if (next) requestAnimationFrame(() => fit(next.nodes))
-              }}
-            >
-              {store.projects.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name || t("umlProjectDefault")}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          {confirm ? (
-            <div className="uml-confirm">
-              <span>{confirm === "delete" ? t("umlConfirmDelete") : t("umlConfirmExample")}</span>
-              <button type="button" className="primary" onClick={confirm === "delete" ? deleteActive : loadExample}>
-                {confirm === "delete" ? t("umlDelete") : t("umlExample")}
-              </button>
-              <button type="button" className="top-action" onClick={() => setConfirm(null)}>
-                {t("umlCancel")}
-              </button>
-            </div>
-          ) : (
-            <div className="uml-menu" ref={menuRef}>
-              <button
-                type="button"
-                className="top-action"
-                aria-expanded={menuOpen}
-                aria-controls="uml-diagrama-menu"
-                aria-haspopup="menu"
-                onClick={() => setMenuOpen((open) => !open)}
-              >
-                {t("umlClassDiagram")}
-              </button>
-              {menuOpen ? (
-                <div className="uml-menu-list" id="uml-diagrama-menu" role="menu" aria-label={t("umlClassDiagram")}>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      const created = createEmpty(nextName(store.projects, t("umlProjectDefault")))
-                      setStore((current) => ({ activeId: created.id, projects: [...current.projects, created] }))
-                      setSelected(null)
-                      setPendingId(null)
-                      setCursor(null)
-                      setTool("move")
-                      setNotice("")
-                      setMenuOpen(false)
-                    }}
-                  >
-                    {t("umlNewProject")}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      if (project.nodes.length === 0) loadExample()
-                      else setConfirm("example")
-                    }}
-                  >
-                    {t("umlExample")}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      setConfirm("delete")
-                    }}
-                  >
-                    {t("umlDeleteProject")}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      void exportDiagram("json")
-                    }}
-                  >
-                    {t("umlDownload")}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      void exportDiagram("svg")
-                    }}
-                  >
-                    SVG
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      void exportDiagram("png")
-                    }}
-                  >
-                    PNG
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      void exportDiagram("pdf")
-                    }}
-                  >
-                    PDF
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      fileRef.current?.click()
-                    }}
-                  >
-                    {t("umlOpen")}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      openTranslate()
-                    }}
-                  >
-                    {t("translate")}
-                  </button>
-                </div>
-              ) : null}
-              <input
-                ref={fileRef}
-                className="uml-file"
-                type="file"
-                accept=".json,application/json"
-                onChange={(event) => {
-                  void openDiagram(event.target.files?.[0])
-                  event.target.value = ""
-                }}
-              />
-            </div>
-          )}
-        </div>
         <div className="actions">
           {account.role === "student" || account.role === "teacher" ? (
             <div className="functions" ref={joinRef}>
@@ -1200,7 +1255,6 @@ export function UmlStudio({
                 type="button"
                 aria-expanded={joinOpen}
                 onClick={() => {
-                  setMenuOpen(false)
                   setJoinError("")
                   setJoinMessage("")
                   setJoinOpen((open) => !open)
@@ -1255,7 +1309,6 @@ export function UmlStudio({
               className="top-action"
               type="button"
               onClick={() => {
-                setMenuOpen(false)
                 setJoinOpen(false)
                 onOpenCommunities()
               }}
@@ -1266,7 +1319,206 @@ export function UmlStudio({
           <LeaveSubjectButton />
         </div>
       </header>
-      <div className="uml-body">
+      <div
+        className={[
+          "uml-workspace",
+          projectsOpen ? "" : "projects-hidden",
+          paletteOpen ? "" : "palette-hidden",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        ref={workspaceRef}
+        style={
+          {
+            "--projects-width": `${projectsWidth}px`,
+            "--palette-width": `${paletteWidth}px`,
+          } as CSSProperties
+        }
+      >
+        <aside className="sidebar" id="uml-proyectos">
+          <div className="sidebar-head">
+            <h2>{t("projects")}</h2>
+            <button
+              type="button"
+              className="fold"
+              aria-expanded={projectsOpen}
+              aria-controls="uml-proyectos-contenido"
+              aria-label={projectsOpen ? t("hideProjects") : t("showProjects")}
+              title={projectsOpen ? t("hideProjects") : t("showProjects")}
+              onClick={() => setProjectsOpen((open) => !open)}
+            >
+              {projectsOpen ? "−" : "+"}
+            </button>
+          </div>
+          <div className="sidebar-body" id="uml-proyectos-contenido">
+            {seeStudents ? (
+              <div className="student-review">
+                <h2>{t("studentWork")}</h2>
+                {students.length === 0 ? (
+                  <p className="note">{t("studentWorkEmpty")}</p>
+                ) : (
+                  <>
+                    <label>
+                      {t("reviewGroup")}
+                      <select
+                        value={shownGroup}
+                        onChange={(event) => {
+                          const value = event.target.value
+                          setReviewGroup(value)
+                          if (reviewedStudent && !reviewedStudent.communities.includes(value)) openReview(null)
+                        }}
+                      >
+                        <option value="">{t("myProjects")}</option>
+                        {groupNames(students).map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {t("reviewStudent")}
+                      <select
+                        value={reviewId ?? ""}
+                        disabled={!shownGroup}
+                        onChange={(event) => {
+                          const value = event.target.value
+                          openReview(value ? Number(value) : null)
+                        }}
+                      >
+                        <option value="">{shownGroup ? t("pickStudent") : t("pickGroupFirst")}</option>
+                        {groupStudents.map((student) => (
+                          <option key={student.id} value={student.id}>
+                            {studentLabel(student, groupStudents)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
+                {reviewing && reviewedStudent ? (
+                  <p className="note">{t("umlStudentWorkNote", { name: reviewedStudent.display_name })}</p>
+                ) : null}
+                {reviewing && listed.length === 0 ? <p className="note">{t("umlNoStudentDiagrams")}</p> : null}
+              </div>
+            ) : null}
+            <ul>
+              {listed.map((item) => (
+                <li key={item.id} className="name-row">
+                  <button
+                    type="button"
+                    aria-current={item.id === project.id ? "page" : undefined}
+                    onClick={() => chooseProject(item.id)}
+                  >
+                    {item.name || t("umlProjectDefault")}
+                  </button>
+                  <button
+                    type="button"
+                    className="mini"
+                    aria-label={t("downloadNamed", { name: item.name || t("umlProjectDefault") })}
+                    title={t("download")}
+                    onClick={() => {
+                      chooseProject(item.id)
+                      void downloadDiagram(item)
+                    }}
+                  >
+                    ↓
+                  </button>
+                  {!reviewing ? (
+                    <button
+                      type="button"
+                      className="mini"
+                      aria-label={t("removeNamed", { name: item.name || t("umlProjectDefault") })}
+                      title={t("remove")}
+                      onClick={() => {
+                        chooseProject(item.id)
+                        setConfirm("delete")
+                      }}
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {!reviewing ? (
+              <form onSubmit={(event) => void createNamedProject(event)}>
+                <label>
+                  {t("newProject")}
+                  <input value={projectName} onChange={(event) => setProjectName(event.target.value)} />
+                </label>
+                <button type="submit">{t("createProject")}</button>
+              </form>
+            ) : null}
+            {!reviewing ? (
+              <button type="button" onClick={() => fileRef.current?.click()}>
+                {t("umlOpen")}
+              </button>
+            ) : null}
+            <p className="note">{t("umlSavedLocal")}</p>
+          </div>
+        </aside>
+        {projectsOpen ? paneSplitter("projects", t("adjustProjects"), projectsWidth) : null}
+        <section className="uml-stage">
+          <div className="toolbar" role="toolbar" aria-label={t("umlClassDiagram")}>
+            <div className="tool-group">
+              <button type="button" onClick={openTranslate}>
+                {t("translate")}
+              </button>
+              {!reviewing ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (project.nodes.length === 0) loadExample()
+                    else setConfirm("example")
+                  }}
+                >
+                  {t("umlExample")}
+                </button>
+              ) : null}
+              {!reviewing ? (
+                <button type="button" onClick={() => fileRef.current?.click()}>
+                  {t("umlOpen")}
+                </button>
+              ) : null}
+              <button type="button" onClick={() => void exportDiagram("json")}>
+                {t("umlDownload")}
+              </button>
+            </div>
+            {confirm ? (
+              <div className="uml-confirm">
+                <span>{confirm === "delete" ? t("umlConfirmDelete") : t("umlConfirmExample")}</span>
+                <button type="button" className="primary" onClick={confirm === "delete" ? deleteActive : loadExample}>
+                  {confirm === "delete" ? t("umlDelete") : t("umlExample")}
+                </button>
+                <button type="button" onClick={() => setConfirm(null)}>
+                  {t("umlCancel")}
+                </button>
+              </div>
+            ) : (
+              <input
+                aria-label={t("umlProject")}
+                value={project.name}
+                maxLength={80}
+                spellCheck={false}
+                readOnly={reviewing}
+                onChange={(event) => updateProject((current) => ({ ...current, name: event.target.value }))}
+                onBlur={(event) => {
+                  if (!event.target.value.trim()) updateProject((current) => ({ ...current, name: t("umlProjectDefault") }))
+                }}
+              />
+            )}
+          </div>
+          <input
+            ref={fileRef}
+            className="uml-file"
+            type="file"
+            accept=".json,application/json"
+            onChange={(event) => {
+              void openDiagram(event.target.files?.[0])
+              event.target.value = ""
+            }}
+          />
         <div className={`uml-canvas-wrap ${mode}`}>
           <div className="uml-zoom">
             <button type="button" aria-label={t("umlZoomIn")} onClick={() => setCamera((current) => ({ ...current, scale: clampScale(current.scale * 1.12) }))}>
@@ -1301,14 +1553,61 @@ export function UmlStudio({
                 requestAnimationFrame(() => nameRef.current?.focus())
               }}
               onEdgePointerDown={onEdgePointerDown}
-              onDeleteEdge={deleteEdge}
+              onDeleteEdge={reviewing ? () => undefined : deleteEdge}
             />
           </div>
           {status ? <p className={notice ? "uml-status is-error" : "uml-status"} role="status">{status}</p> : null}
         </div>
+        </section>
+        {paletteOpen ? paneSplitter("palette", t("umlAdjustPalette"), paletteWidth) : null}
         <aside className="uml-palette" aria-label={t("umlPalette")}>
+          <div className="diagram-toolbar">
+            <div className="diagram-title">
+              <h2>{t("umlClassDiagram")}</h2>
+              <button
+                type="button"
+                className="fold"
+                aria-expanded={paletteOpen}
+                aria-label={paletteOpen ? t("umlHidePalette") : t("umlShowPalette")}
+                title={paletteOpen ? t("umlHidePalette") : t("umlShowPalette")}
+                onClick={() => setPaletteOpen((open) => !open)}
+              >
+                {paletteOpen ? "−" : "+"}
+              </button>
+            </div>
+            {paletteOpen ? (
+              <>
+                {!reviewing ? (
+                  <button type="button" onClick={() => fileRef.current?.click()}>
+                    {t("umlOpen")}
+                  </button>
+                ) : null}
+                <button type="button" onClick={() => void exportDiagram("json")}>
+                  {t("umlDownload")}
+                </button>
+                {!reviewing ? (
+                  <button type="button" onClick={() => void createNamedProject({ preventDefault() {} })}>
+                    {t("createProject")}
+                  </button>
+                ) : null}
+                <button type="button" onClick={() => void exportDiagram("svg")}>
+                  SVG
+                </button>
+                <button type="button" onClick={() => void exportDiagram("png")}>
+                  PNG
+                </button>
+                <button type="button" onClick={() => void exportDiagram("pdf")}>
+                  PDF
+                </button>
+                <button type="button" onClick={() => window.print()}>
+                  {t("print")}
+                </button>
+              </>
+            ) : null}
+          </div>
+          {paletteOpen ? (
+            <>
           <div className="uml-palette-scroll">
-            <p className="note">{t("umlSavedLocal")}</p>
             <section>
               <h2>{t("umlGroupLines")}</h2>
               <div className="uml-tools">
@@ -1318,6 +1617,7 @@ export function UmlStudio({
                     type="button"
                     className="uml-tool"
                     aria-pressed={tool === item}
+                    disabled={reviewing && item !== "move"}
                     onClick={() => {
                       setTool(item)
                       setPendingId(null)
@@ -1334,7 +1634,13 @@ export function UmlStudio({
               <h2>{t("umlGroupFigures")}</h2>
               <div className="uml-figures">
                 {FIGURES.map((kind) => (
-                  <button key={kind} type="button" className="uml-figure" onPointerDown={(event) => onFigurePointerDown(event, kind)}>
+                  <button
+                    key={kind}
+                    type="button"
+                    className="uml-figure"
+                    disabled={reviewing}
+                    onPointerDown={(event) => onFigurePointerDown(event, kind)}
+                  >
                     <Glyph kind={kind} />
                     {t(figureLabel(kind))}
                   </button>
@@ -1350,6 +1656,7 @@ export function UmlStudio({
             edges={project.edges}
             types={types}
             nameRef={nameRef}
+            readOnly={reviewing}
             onNode={(id, patch) =>
               updateProject((current) => ({
                 ...current,
@@ -1365,6 +1672,8 @@ export function UmlStudio({
             onDelete={removeSelected}
             onDeleteEdge={deleteEdge}
           />
+            </>
+          ) : null}
         </aside>
       </div>
       {ghost ? (

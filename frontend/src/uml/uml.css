@@ -3,11 +3,71 @@
   outline: none;
 }
 
-.uml-shell > .uml-body {
+.uml-workspace {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 21rem;
+  grid-template-columns: var(--projects-width, 16rem) 6px minmax(0, 1fr) 6px var(--palette-width, 21rem);
+  overflow: hidden;
+}
+
+.uml-workspace.projects-hidden {
+  grid-template-columns: auto minmax(0, 1fr) 6px var(--palette-width, 21rem);
+}
+
+.uml-workspace.palette-hidden {
+  grid-template-columns: var(--projects-width, 16rem) 6px minmax(0, 1fr) auto;
+}
+
+.uml-workspace.projects-hidden.palette-hidden {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.uml-workspace.projects-hidden .sidebar-body,
+.uml-workspace.projects-hidden .sidebar-head h2,
+.uml-workspace.palette-hidden .uml-palette-scroll,
+.uml-workspace.palette-hidden .uml-inspector,
+.uml-workspace.palette-hidden .diagram-toolbar h2 {
+  display: none;
+}
+
+.uml-stage {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--sheet);
+}
+
+.uml-stage .toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.65rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.uml-stage .toolbar input[aria-label] {
+  margin-left: auto;
+  width: 10rem;
+  max-width: 100%;
+  padding: 0.32rem 0.5rem;
+  border-radius: 8px;
+}
+
+.uml-palette .diagram-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.55rem 0.7rem 0.2rem;
+}
+
+.uml-palette .diagram-toolbar button {
+  padding: 0.22rem 0.5rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
 }
 
 .uml-project {
@@ -148,6 +208,7 @@
   flex-direction: column;
   background: var(--panel);
   border-left: 1px solid var(--line);
+  overflow: hidden;
 }
 
 .uml-palette-scroll {
@@ -336,7 +397,10 @@
   max-height: 56%;
   overflow: auto;
   padding: 0.75rem;
+  border: 0;
   border-top: 1px solid var(--line);
+  margin: 0;
+  min-inline-size: 0;
   background: var(--sheet);
   display: grid;
   align-content: start;
@@ -451,25 +515,29 @@
 }
 
 @media (max-width: 980px) {
-  .uml-shell > .uml-body {
+  .uml-workspace,
+  .uml-workspace.projects-hidden,
+  .uml-workspace.palette-hidden,
+  .uml-workspace.projects-hidden.palette-hidden {
     grid-template-columns: 1fr;
-    grid-template-rows: minmax(9.5rem, 36vh) minmax(0, 1fr);
+    grid-template-rows: minmax(8rem, 28vh) minmax(0, 1fr) minmax(9.5rem, 36vh);
   }
 
+  .uml-workspace > .splitter { display: none; }
+
   .uml-palette {
-    order: -1;
     border-left: 0;
-    border-bottom: 1px solid var(--line);
+    border-top: 1px solid var(--line);
   }
 
   .uml-figures { grid-template-columns: 1fr 1fr; }
 }
 
 @media (max-width: 640px) {
-  .uml-shell > .uml-body {
-    grid-template-rows: minmax(6.5rem, 26vh) minmax(0, 1fr);
+  .uml-workspace,
+  .uml-workspace.projects-hidden,
+  .uml-workspace.palette-hidden,
+  .uml-workspace.projects-hidden.palette-hidden {
+    grid-template-rows: minmax(6.5rem, 24vh) minmax(0, 1fr) minmax(6.5rem, 26vh);
   }
-
-  .uml-project input,
-  .uml-project select { width: min(9.5rem, 42vw); }
 }

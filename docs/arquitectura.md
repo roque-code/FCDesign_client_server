@@ -22,7 +22,7 @@ Fuera de Fundamentos hay cuatro pantallas más:
 | --- | --- | --- |
 | Materias | `frontend/src/subjects` | Primera pantalla después de entrar. Elige la materia y tiene Exámenes, Unirme, Mensajes y, para el docente, Comunidades |
 | Bases de datos | `frontend/src/erd` | Diagrama entidad-relación en notación de Chen. Se guarda en el navegador |
-| Programación orientada a objetos | `frontend/src/uml` | Diagrama de clases con atributos, métodos y relaciones UML. Se guarda en el navegador. Se descarga, se abre y se traduce a Python, JavaScript, TypeScript, Java, C++ y C# |
+| Programación orientada a objetos | `frontend/src/uml` y `server/apps/diagrams` | Diagrama de clases con atributos, métodos y relaciones UML. Se guarda en la cuenta. Se descarga, se abre y se traduce a Python, JavaScript, TypeScript, Java, C++ y C#. El docente abre los diagramas de su alumno |
 | Mensajes | `frontend/src/chat` y `server/apps/chat` | Conversación por materia y grupo, con el docente, con un alumno o con todo el grupo |
 | Exámenes | `frontend/src/exams` y `server/apps/exams` | El docente arma, asigna y califica un examen por materia y grupo. El alumno lo resuelve y ve su nota |
 
@@ -162,6 +162,7 @@ fcdesign/
 | Escritorio | `desktop/` | Ventana Tauri. Arranca el anfitrión local y, en un paquete publicado, proxifica `/api` |
 | accounts | `server/apps/accounts` | Correo como identificador, confirmación, sesión y recuperación |
 | projects | `server/apps/projects` | Proyectos, carpetas, algoritmos, versiones, papelera y enlaces |
+| diagrams | `server/apps/diagrams` | Diagramas de clases de Programación orientada a objetos |
 | executions | `server/apps/executions` | Una ejecución por algoritmo, eventos persistidos de consola y canal SSE |
 | flowcharts | `language_core/flowchart.py` y `server/apps/flowcharts` | Grafo sin coordenadas, y la API que lo entrega |
 | editor | `server/apps/editor` y `frontend/src/editor` | Preferencias en el servidor. El editor es del cliente |
@@ -442,9 +443,11 @@ Los proyectos se guardan en el `localStorage` del navegador, con la clave `traza
 
 El lienzo ocupa el centro. A la derecha están las **Relaciones** (Mover, Asociación, Asociación dirigida, Agregación, Composición, Generalización, Realización, Dependencia y Nota) y las **Figuras** (Clase, Clase abstracta, Interfaz, Enumeración y Nota). Una figura se arrastra al lienzo o se coloca con un clic. Para unir dos, se elige el tipo de relación y se hace clic en las dos. La generalización va de la clase hija a la clase padre, o de una interfaz a otra. La realización va de una clase o enumeración a una interfaz. La composición y la agregación van del todo a la parte. Si dos figuras no se ligan así, la pantalla lo dice.
 
-Debajo de esa columna se edita la figura elegida: **Nombre**, **Estereotipo**, **Atributos** (visibilidad, nombre, tipo, multiplicidad, valor inicial, estático, solo lectura y derivado) y **Métodos** (visibilidad, nombre, tipo de retorno, parámetros, constructor, estático y abstracto). Una enumeración edita sus literales. Una nota edita su texto. En una asociación: multiplicidad y rol de cada extremo, y el nombre. **Eliminar** quita la figura y **Borrar línea**, la línea. Arriba están el nombre del **Proyecto**, la lista de proyectos y el botón **Diagrama de clases**. Ese menú reúne **Nuevo proyecto**, **Ejemplo** (carga un diagrama de vehículos: Vehiculo, Automovil, Motocicleta, Motor, Persona, Conducible y Color; si el proyecto ya tiene figuras, pregunta antes de reemplazarlo), **Eliminar proyecto**, **Descargar** (el archivo JSON del diagrama), **SVG**, **PNG**, **PDF**, **Abrir** (vuelve a cargar ese JSON) y **Traducir**. Traducir abre el mismo cuadro que Fundamentos, con pestañas para Python, JavaScript, TypeScript, Java, C++ y C#: clases, herencia, interfaces, atributos, métodos y un campo por cada asociación, agregación o composición. El código se genera en el navegador; no pasa por la API. El lienzo se acerca, se aleja y se ajusta. Arriba, alumno y docente ven **Unirme**, el mismo cuadro de Fundamentos. El docente con la función `communities` ve también **Comunidades**; al volver, regresa al diagrama.
+Debajo de esa columna se edita la figura elegida: **Nombre**, **Estereotipo**, **Atributos** (visibilidad, nombre, tipo, multiplicidad, valor inicial, estático, solo lectura y derivado) y **Métodos** (visibilidad, nombre, tipo de retorno, parámetros, constructor, estático y abstracto). Una enumeración edita sus literales. Una nota edita su texto. En una asociación: multiplicidad y rol de cada extremo, y el nombre. **Eliminar** quita la figura y **Borrar línea**, la línea.
 
-Los proyectos se guardan en el `localStorage` del navegador, con la clave `traza.uml.projects.v1`, separados de los proyectos de código y de los diagramas entidad-relación. No pasan por la API ni por PostgreSQL: otro navegador u otro equipo no los ve. El JSON descargado lleva `kind: "traza.uml"`.
+La pantalla sigue al banco de trabajo de Fundamentos. A la izquierda, **Proyectos** lista los diagramas, con descarga y borrado. Debajo están **Nuevo proyecto**, **Crear proyecto** y **Abrir**. El docente con `communities` elige **Grupo** y **Alumno** y abre sus diagramas en solo lectura. En el centro, la barra tiene **Traducir**, **Ejemplo** (carga un diagrama de vehículos: Vehiculo, Automovil, Motocicleta, Motor, Persona, Conducible y Color; si el proyecto ya tiene figuras, pregunta antes de reemplazarlo), **Abrir**, **Descargar** y el nombre del proyecto. A la derecha, **Diagrama de clases** reúne **Abrir**, **Descargar**, **Crear proyecto**, **SVG**, **PNG**, **PDF** e **Imprimir**, y debajo las relaciones y las figuras. Traducir abre el mismo cuadro que Fundamentos, con pestañas para Python, JavaScript, TypeScript, Java, C++ y C#. El código se genera en el navegador. Los separadores cambian el ancho de proyectos y de figuras; cada columna se oculta y se vuelve a mostrar. El lienzo se acerca, se aleja y se ajusta. Arriba, alumno y docente ven **Unirme**. El docente con `communities` ve también **Comunidades**; al volver, regresa al diagrama.
+
+Los diagramas se guardan en `diagrams.ClassDiagram`, de `diagrams.0001`: dueño, nombre de hasta 80 caracteres y el JSON de nodos y aristas. El nombre no se repite entre los del mismo dueño. Una cuenta admite hasta 50. `GET` y `POST /api/v1/class-diagrams/` listan y crean. El parche guarda nombre, nodos y aristas. El docente lee los de su alumno en `GET /api/v1/classroom/students/{id}/class-diagrams/` y no los modifica. Si la cuenta aún no tiene diagramas, el estudio sube los que hubiera en `localStorage` de esa cuenta (`traza.uml.projects.v1.{id}`). El JSON descargado lleva `kind: "traza.uml"`.
 
 ## 12.3 Exámenes
 
@@ -600,7 +603,9 @@ Editor:
 /api/v1/shared/{token}/
 ```
 
-Comunidades: `/api/v1/communities/`, el parche de `translation_enabled`, `subject`, `focus_watch` y `focus_limit` en la comunidad, el de `translation_enabled` y `focus_watch` en el miembro, `/api/v1/people/`, `/api/v1/classroom/students/`, `/api/v1/classroom/students/{id}/projects/` y `/api/v1/classroom/students/{id}/programs/`.
+Comunidades: `/api/v1/communities/`, el parche de `translation_enabled`, `subject`, `focus_watch` y `focus_limit` en la comunidad, el de `translation_enabled` y `focus_watch` en el miembro, `/api/v1/people/`, `/api/v1/classroom/students/`, `/api/v1/classroom/students/{id}/projects/`, `/api/v1/classroom/students/{id}/programs/` y `/api/v1/classroom/students/{id}/class-diagrams/`.
+
+Diagramas de clases: `/api/v1/class-diagrams/` y `/api/v1/class-diagrams/{id}/`.
 
 Calificación de ejercicios y salidas:
 

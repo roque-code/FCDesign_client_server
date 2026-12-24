@@ -326,6 +326,19 @@ export type StudentWork = {
   projects: Array<Project & { algorithms: Algorithm[] }>
 }
 
+export type ClassDiagram = {
+  id: string
+  name: string
+  nodes: unknown[]
+  edges: unknown[]
+  updated_at: string
+}
+
+export type StudentDiagrams = {
+  student: Person
+  diagrams: ClassDiagram[]
+}
+
 export type Project = {
   id: string
   name: string
@@ -1179,6 +1192,20 @@ export const api = {
   classroomStudents: () => request<{ results: ClassroomStudent[] }>("/api/v1/classroom/students/"),
   studentProjects: (userId: number) =>
     request<StudentWork>(`/api/v1/classroom/students/${userId}/projects/`),
+  classDiagrams: () => request<{ results: ClassDiagram[] }>("/api/v1/class-diagrams/"),
+  createClassDiagram: (name: string, diagram: { nodes: unknown[]; edges: unknown[] }) =>
+    request<ClassDiagram>("/api/v1/class-diagrams/", {
+      method: "POST",
+      body: JSON.stringify({ name, diagram }),
+    }),
+  saveClassDiagram: (id: string, body: { name?: string; nodes?: unknown[]; edges?: unknown[] }) =>
+    request<ClassDiagram>(`/api/v1/class-diagrams/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteClassDiagram: (id: string) => request<void>(`/api/v1/class-diagrams/${id}/`, { method: "DELETE" }),
+  studentClassDiagrams: (userId: number) =>
+    request<StudentDiagrams>(`/api/v1/classroom/students/${userId}/class-diagrams/`),
   exerciseFeedback: (kind: ExerciseKind, id: string) =>
     request<{ feedback: ExerciseFeedback | null; focus?: FocusReport | null }>(
       `/api/v1/classroom/feedback/${kind}/${id}/`,

@@ -11,6 +11,17 @@ import {
 } from "./model"
 
 const KEY = "traza.uml.projects.v1"
+const OWNER_KEY = "traza.uml.projects.owner"
+
+function scopedKey(accountId: number): string {
+  return `${KEY}.${accountId}`
+}
+
+function readKey(key: string): UmlStore | null {
+  const raw = localStorage.getItem(key)
+  if (!raw) return null
+  return parseStore(JSON.parse(raw))
+}
 
 export type UmlProject = {
   id: string
@@ -206,12 +217,16 @@ export function parseStore(value: unknown): UmlStore | null {
   return { activeId, projects }
 }
 
-export function readStore(): UmlStore | null {
+export function readStore(accountId: number): UmlStore | null {
   try {
     if (typeof localStorage === "undefined") return null
-    const raw = localStorage.getItem(KEY)
-    if (!raw) return null
-    return parseStore(JSON.parse(raw))
+    const scoped = readKey(scopedKey(accountId))
+    if (scoped) return scoped
+    if (localStorage.getItem(OWNER_KEY) !== String(accountId)) return null
+    const legacy = readKey(KEY)
+    if (!legacy) return null
+    writeStore(accountId, legacy)
+    return legacy
   } catch {
     return null
   }
@@ -223,6 +238,10 @@ export function serializeDiagram(project: UmlProject): string {
     null,
     2,
   )}\n`
+}
+
+export function projectFromApi(value: unknown): UmlProject | null {
+  return parseProject(value)
 }
 
 export function parseDiagramFile(value: unknown): UmlProject | null {
@@ -241,10 +260,11 @@ export function parseDiagramFile(value: unknown): UmlProject | null {
   return store.projects.find((project) => project.id === store.activeId) ?? store.projects[0] ?? null
 }
 
-export function writeStore(store: UmlStore): void {
+export function writeStore(accountId: number, store: UmlStore): void {
   try {
     if (typeof localStorage === "undefined") return
-    localStorage.setItem(KEY, JSON.stringify({ version: 1, ...store }))
+    localStorage.setItem(scopedKey(accountId), JSON.stringify({ version: 1, ...store }))
+    localStorage.setItem(OWNER_KEY, String(accountId))
   } catch {
     /* El navegador puede rechazar el almacenamiento. El diagrama sigue en memoria. */
   }

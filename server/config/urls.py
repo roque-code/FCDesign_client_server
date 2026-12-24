@@ -12,6 +12,7 @@ urlpatterns = [
     path("api/v1/auth/", include("apps.chat.lifetime_urls")),
     path("api/v1/", include("apps.billing.urls")),
     path("api/v1/", include("apps.projects.urls")),
+    path("api/v1/", include("apps.diagrams.urls")),
     path("api/v1/", include("apps.executions.urls")),
     path("api/v1/", include("apps.flowcharts.urls")),
     path("api/v1/", include("apps.editor.urls")),
