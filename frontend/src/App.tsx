@@ -7,6 +7,7 @@ import { ChatScreen } from "./chat/ChatScreen"
 import { Composer, type DiagramRequest } from "./compose/Composer"
 import { useAccountEditorFont } from "./editor/fontSize"
 import { ErStudio } from "./erd/ErStudio"
+import { UmlStudio } from "./uml/UmlStudio"
 import { LocaleProvider, readStoredLocale, storeLocale, translate, translatedMessage, type Locale } from "./i18n"
 import { ForeignBench } from "./foreign/ForeignBench"
 import { ExamDesk } from "./exams/ExamDesk"
@@ -202,7 +203,7 @@ export function App() {
   function enterSubject(id: SubjectId) {
     if (!openSubject(id)) return
     if (accessOf(account).features[`subject_${id}`] !== true) return
-    if (id !== "fundamentos" && id !== "bases") return
+    if (id !== "fundamentos" && id !== "bases" && id !== "objetos") return
     setSubject(id)
     setScreen("editor")
     setChatOpen(false)
@@ -248,6 +249,10 @@ function openNassi(payload: { name?: string; source?: string; semicolons: boolea
   ) : subject === "bases" ? (
     <LeaveSubjectProvider leave={leaveSubject}>
       <ErStudio account={account} onAccount={holdAccount} />
+    </LeaveSubjectProvider>
+  ) : subject === "objetos" ? (
+    <LeaveSubjectProvider leave={leaveSubject}>
+      <UmlStudio account={account} onAccount={holdAccount} />
     </LeaveSubjectProvider>
   ) : subject !== "fundamentos" ? (
     chatOpen ? (

@@ -43,6 +43,7 @@ function account(
         chat_bases: true,
         subject_fundamentos: true,
         subject_bases: true,
+        subject_objetos: true,
         ...extra,
       },
       limits: { max_projects: null, max_algorithms: null, max_executions_per_day: 3 },
@@ -67,12 +68,13 @@ function home(role: Account["role"], communities = false, extra: Record<string, 
 }
 
 describe("pantalla de materias", () => {
-  it("abre Fundamentos y Bases de datos", () => {
+  it("abre Fundamentos, Bases de datos y Programación orientada a objetos", () => {
     expect(SUBJECTS.map((item) => item.id)).toEqual(["fundamentos", "bases", "objetos", "software"])
-    expect(SUBJECTS.filter((item) => item.open).map((item) => item.id)).toEqual(["fundamentos", "bases"])
+    expect(SUBJECTS.filter((item) => item.open).map((item) => item.id)).toEqual(["fundamentos", "bases", "objetos"])
     expect(openSubject("fundamentos")?.id).toBe("fundamentos")
     expect(openSubject("bases")?.id).toBe("bases")
-    expect(openSubject("objetos")).toBeNull()
+    expect(openSubject("objetos")?.id).toBe("objetos")
+    expect(openSubject("software")).toBeNull()
   })
 
   it("muestra la cuenta, la campana, los días de pago y el logo", () => {
@@ -87,9 +89,10 @@ describe("pantalla de materias", () => {
     expect(html).toContain("Bases de datos")
     expect(html).toContain("notación de Chen")
     expect(html).toContain("Programación orientada a objetos")
+    expect(html).toContain("Diagrama de clases")
     expect(html).toContain("Ingeniería de software")
     expect(html).toContain("Tu nivel no incluye esta materia.")
-    expect(html.match(/<button[^>]*class="subject-card"/g)?.length).toBe(2)
+    expect(html.match(/<button[^>]*class="subject-card"/g)?.length).toBe(3)
     expect(html).toContain("Unirme")
     expect(html).toContain(">Exámenes<")
     expect(html).toContain(">Mensajes<")
@@ -115,6 +118,7 @@ describe("pantalla de materias", () => {
       chat_bases: false,
       subject_fundamentos: false,
       subject_bases: false,
+      subject_objetos: false,
     })
     expect(html).not.toContain(">Exámenes<")
     expect(html).not.toContain(">Mensajes<")

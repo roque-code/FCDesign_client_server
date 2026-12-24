@@ -9,7 +9,7 @@ export type SubjectNameKey =
 export type SubjectSpec = {
   id: SubjectId
   nameKey: SubjectNameKey
-  noteKey?: "subjectFundamentosNote" | "subjectBasesNote"
+  noteKey?: "subjectFundamentosNote" | "subjectBasesNote" | "subjectObjectsNote"
   open: boolean
 }
 
@@ -21,7 +21,7 @@ export const SUBJECTS: readonly SubjectSpec[] = [
     open: true,
   },
   { id: "bases", nameKey: "subjectBases", noteKey: "subjectBasesNote", open: true },
-  { id: "objetos", nameKey: "subjectObjects", open: false },
+  { id: "objetos", nameKey: "subjectObjects", noteKey: "subjectObjectsNote", open: true },
   { id: "software", nameKey: "subjectSoftware", open: false },
 ]
 

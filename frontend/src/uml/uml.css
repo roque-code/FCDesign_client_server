@@ -1,0 +1,437 @@
+.uml-shell {
+  background: var(--paper);
+  outline: none;
+}
+
+.uml-shell > .uml-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 21rem;
+}
+
+.uml-project {
+  display: flex;
+  flex: 1 1 18rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.uml-project input,
+.uml-project select {
+  width: 9.5rem;
+  max-width: 100%;
+  padding: 0.32rem 0.5rem;
+  border-radius: 8px;
+}
+
+.uml-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.86rem;
+}
+
+.uml-canvas-wrap {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--sheet);
+}
+
+.uml-canvas-host {
+  position: absolute;
+  inset: 0;
+}
+
+.uml-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  background: var(--sheet);
+  user-select: none;
+}
+
+.uml-canvas text { font-family: inherit; }
+
+.uml-canvas-wrap.is-move .uml-canvas { cursor: grab; }
+.uml-canvas-wrap.is-move .uml-node { cursor: grab; }
+.uml-canvas-wrap.is-link .uml-canvas,
+.uml-canvas-wrap.is-link .uml-node,
+.uml-canvas-wrap.is-link .uml-hit { cursor: crosshair; }
+.uml-canvas-wrap.is-panning .uml-canvas,
+.uml-canvas-wrap.is-panning .uml-node { cursor: grabbing; }
+
+.uml-zoom {
+  position: absolute;
+  z-index: 2;
+  top: 0.65rem;
+  left: 0.65rem;
+  display: flex;
+  gap: 0.3rem;
+}
+
+.uml-zoom button {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--sheet) 90%, transparent);
+}
+
+.uml-status {
+  position: absolute;
+  z-index: 2;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: 0.65rem;
+  margin: 0;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--sheet) 92%, transparent);
+  color: var(--muted);
+  font-size: 0.84rem;
+  pointer-events: none;
+}
+
+.uml-status.is-error { color: var(--danger); }
+
+.uml-palette {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+
+.uml-palette-scroll {
+  min-height: 0;
+  overflow: auto;
+  padding: 0.8rem 0.75rem 0.4rem;
+  display: grid;
+  align-content: start;
+  gap: 0.9rem;
+}
+
+.uml-palette h2,
+.uml-inspector h2 {
+  margin: 0 0 0.4rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.uml-palette .note {
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.uml-tools,
+.uml-figures {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.uml-palette button.uml-tool,
+.uml-palette button.uml-figure {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.28rem 0.45rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-align: left;
+  box-shadow: none;
+}
+
+.uml-palette button.uml-figure { cursor: grab; touch-action: none; }
+
+.uml-palette button.uml-tool[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.uml-glyph,
+.uml-icon { display: block; flex: none; }
+
+.uml-icon { color: var(--ink); }
+
+.uml-icon rect,
+.uml-icon line,
+.uml-icon polygon,
+.uml-icon path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.uml-icon .uml-icon-fill { fill: currentColor; stroke: none; }
+
+.uml-shape :is(rect, path) {
+  fill: var(--uml-fill, var(--sheet));
+  stroke: var(--uml-stroke, var(--ink));
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.uml-shape line { stroke: var(--uml-stroke, var(--ink)); stroke-width: 1.3; }
+
+.uml-shape.class,
+.uml-shape.abstract {
+  --uml-stroke: #2563eb;
+  --uml-fill: color-mix(in srgb, #2563eb 8%, var(--sheet));
+}
+
+.uml-shape.interface {
+  --uml-stroke: #7c3aed;
+  --uml-fill: color-mix(in srgb, #7c3aed 8%, var(--sheet));
+}
+
+.uml-shape.enum {
+  --uml-stroke: #0f766e;
+  --uml-fill: color-mix(in srgb, #0f766e 8%, var(--sheet));
+}
+
+.uml-shape.note {
+  --uml-stroke: #a16207;
+  --uml-fill: color-mix(in srgb, #facc15 18%, var(--sheet));
+}
+
+.uml-shape text { fill: var(--ink); stroke: none; }
+.uml-stereo { fill: var(--muted); }
+.uml-static { stroke: var(--ink); stroke-width: 1.1; }
+
+.uml-note-text {
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow: hidden;
+}
+
+:root[data-theme="dark"] .uml-shape.class,
+:root[data-theme="dark"] .uml-shape.abstract {
+  --uml-stroke: #93c5fd;
+  --uml-fill: color-mix(in srgb, #93c5fd 14%, var(--sheet));
+}
+
+:root[data-theme="dark"] .uml-shape.interface {
+  --uml-stroke: #c4b5fd;
+  --uml-fill: color-mix(in srgb, #c4b5fd 12%, var(--sheet));
+}
+
+:root[data-theme="dark"] .uml-shape.enum {
+  --uml-stroke: #5eead4;
+  --uml-fill: color-mix(in srgb, #5eead4 12%, var(--sheet));
+}
+
+.uml-select {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 5 4;
+  pointer-events: none;
+}
+
+.uml-node.is-pending .uml-select { stroke-dasharray: none; }
+
+.uml-link line:not(.uml-hit) {
+  stroke: var(--ink);
+  stroke-width: 1.7;
+  fill: none;
+}
+
+.uml-link.is-selected line:not(.uml-hit) { stroke: var(--accent); }
+
+.uml-arrow { fill: var(--ink); stroke: none; }
+.uml-triangle,
+.uml-diamond { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.6; }
+.uml-diamond.is-filled { fill: var(--ink); }
+.uml-link.is-selected .uml-arrow { fill: var(--accent); }
+.uml-link.is-selected .uml-triangle,
+.uml-link.is-selected .uml-diamond { stroke: var(--accent); }
+.uml-link.is-selected .uml-diamond.is-filled { fill: var(--accent); }
+
+.uml-link .uml-hit {
+  stroke: transparent;
+  stroke-width: 18;
+  fill: none;
+  pointer-events: stroke;
+  vector-effect: non-scaling-stroke;
+}
+
+.uml-line-delete { cursor: pointer; }
+.uml-line-delete circle { fill: var(--sheet); stroke: var(--danger); stroke-width: 1.5; }
+.uml-line-delete text { fill: var(--danger); font-weight: 700; pointer-events: none; }
+
+.uml-draft {
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+  fill: none;
+}
+
+.uml-tag rect { fill: var(--sheet); stroke: var(--line); stroke-width: 1; }
+.uml-tag text { fill: var(--ink); }
+.uml-role { fill: var(--muted); font-style: italic; pointer-events: none; }
+.uml-empty { fill: var(--muted); pointer-events: none; }
+
+.uml-inspector {
+  flex: none;
+  max-height: 56%;
+  overflow: auto;
+  padding: 0.75rem;
+  border-top: 1px solid var(--line);
+  background: var(--sheet);
+  display: grid;
+  align-content: start;
+  gap: 0.45rem;
+}
+
+.uml-inspector label {
+  display: grid;
+  gap: 0.22rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.uml-inspector input[type="text"],
+.uml-inspector select,
+.uml-inspector textarea {
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border-radius: 8px;
+}
+
+.uml-inspector textarea { min-height: 4.2rem; resize: vertical; }
+
+.uml-inspector .uml-check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ink);
+  font-size: 0.88rem;
+}
+
+.uml-inspector .uml-check input { width: auto; }
+
+.uml-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+
+.uml-member {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.uml-member-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.uml-member-head button,
+.uml-add {
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+}
+
+.uml-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.uml-presets button {
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  color: var(--ink);
+}
+
+.uml-inspector .danger { justify-self: start; }
+
+.uml-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.uml-lines li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.uml-lines span {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.uml-lines button {
+  flex: none;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+}
+
+.uml-ghost {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 8px 16px rgba(16, 24, 40, 0.18));
+}
+
+@media (max-width: 980px) {
+  .uml-shell > .uml-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(9.5rem, 36vh) minmax(0, 1fr);
+  }
+
+  .uml-palette {
+    order: -1;
+    border-left: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .uml-figures { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 640px) {
+  .uml-shell > .uml-body {
+    grid-template-rows: minmax(6.5rem, 26vh) minmax(0, 1fr);
+  }
+
+  .uml-project input,
+  .uml-project select { width: min(9.5rem, 42vw); }
+}

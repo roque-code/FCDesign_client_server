@@ -184,7 +184,7 @@ Un nivel de suscripción. Hay filas distintas para alumno y para docente. El alt
 | `max_projects` | `integer` | SÍ | Tope de proyectos propios. Nulo es sin límite. El proyecto Ejemplos no cuenta |
 | `max_algorithms` | `integer` | SÍ | Tope de algoritmos propios. Nulo es sin límite |
 | `max_executions_per_day` | `integer` | SÍ | Ejecuciones de ese día. Nulo es sin límite. El mínimo, si hay tope, es 3. La migración es `billing.0003` |
-| `features` | `jsonb` | NO | Mapa de funciones encendidas. Las claves salen de `apps.billing.catalog`. Entre ellas, `subject_fundamentos`, `subject_bases`, `subject_objetos` y `subject_software` (a qué materias entra), `exams_{materia}` y `chat_{materia}` (Exámenes y Mensajes en cada materia) y `nassi`. `billing.0004` y `billing.0005` llenaron esas claves en los niveles que ya existían |
+| `features` | `jsonb` | NO | Mapa de funciones encendidas. Las claves salen de `apps.billing.catalog`. Entre ellas, `subject_fundamentos`, `subject_bases`, `subject_objetos` y `subject_software` (a qué materias entra), `exams_{materia}` y `chat_{materia}` (Exámenes y Mensajes en cada materia) y `nassi`. `billing.0004` y `billing.0005` llenaron esas claves en los niveles que ya existían. `billing.0008` enciende `subject_objetos` |
 | `is_default` | `boolean` | NO | Una sola fila por tipo. Es el nivel del alta y el respaldo si otro vence |
 | `is_active` | `boolean` | NO | Si se puede asignar. El nivel por defecto no se desactiva |
 | `sort_order` | `smallint` | NO | Orden en la pantalla de administrador |

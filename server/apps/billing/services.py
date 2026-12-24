@@ -41,7 +41,7 @@ _FREE_STUDENT = {
     "lab_practice": True,
     "subject_fundamentos": True,
     "subject_bases": True,
-    "subject_objetos": False,
+    "subject_objetos": True,
     "subject_software": False,
     "exams_fundamentos": True,
     "chat_fundamentos": True,
@@ -73,7 +73,7 @@ _FREE_TEACHER = {
     "lab_progress": True,
     "subject_fundamentos": True,
     "subject_bases": True,
-    "subject_objetos": False,
+    "subject_objetos": True,
     "subject_software": False,
     "exams_fundamentos": True,
     "chat_fundamentos": True,
@@ -87,11 +87,9 @@ _FREE_TEACHER = {
 }
 _PREMIUM_STUDENT = {key: True for key in _FREE_STUDENT}
 _PREMIUM_STUDENT["languages"] = False
-_PREMIUM_STUDENT["subject_objetos"] = False
 _PREMIUM_STUDENT["subject_software"] = False
 _PREMIUM_TEACHER = {key: True for key in _FREE_TEACHER}
 _PREMIUM_TEACHER["languages"] = False
-_PREMIUM_TEACHER["subject_objetos"] = False
 _PREMIUM_TEACHER["subject_software"] = False
 
 

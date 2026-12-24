@@ -697,7 +697,8 @@ export function AdminHome({
                 <p className="note">{t("featureSharedHint")}</p>
               )}
               {featureSubject === "bases" ? <p className="note">{t("featureBasesNote")}</p> : null}
-              {featureSubject === "objetos" || featureSubject === "software" ? (
+              {featureSubject === "objetos" ? <p className="note">{t("featureObjectsNote")}</p> : null}
+              {featureSubject === "software" ? (
                 <p className="note">{t("featureClosedSubject")}</p>
               ) : null}
               {grouped.map((entry) => {
