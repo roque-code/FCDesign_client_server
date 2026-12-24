@@ -5,7 +5,7 @@ import { type Diagnostic, setDiagnostics } from "@codemirror/lint"
 import { EditorState, Prec } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
 import { basicSetup } from "codemirror"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { useEditorFont } from "../editor/fontSize"
 import { blockBulkPaste, trustedEdit } from "../editor/pasteGuard"
@@ -62,6 +62,7 @@ export function ForeignEditor({
   jump?: { line: number; token: number } | null
 }) {
   const fontSize = useEditorFont()
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark")
   const host = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
@@ -70,6 +71,15 @@ export function ForeignEditor({
   onChangeRef.current = onChange
   sourceRef.current = source
   blockedRef.current = pasteBlocked
+
+  useEffect(() => {
+    const root = document.documentElement
+    const sync = () => setDark(root.dataset.theme === "dark")
+    const observer = new MutationObserver(sync)
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] })
+    sync()
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     const parent = host.current
@@ -83,7 +93,7 @@ export function ForeignEditor({
           basicSetup,
           indentUnit.of("\t"),
           EditorState.tabSize.of(4),
-          foreignSupport(language),
+          foreignSupport(language, dark),
           ...(label ? [EditorView.contentAttributes.of({ "aria-label": label })] : []),
           ...(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []),
           ...blockBulkPaste(() => blockedRef.current),
@@ -98,7 +108,7 @@ export function ForeignEditor({
       viewRef.current = null
       view.destroy()
     }
-  }, [language, label, readOnly])
+  }, [language, label, readOnly, dark])
 
   useEffect(() => {
     const view = viewRef.current
@@ -112,7 +122,7 @@ export function ForeignEditor({
     const view = viewRef.current
     if (!view) return
     view.dispatch(setDiagnostics(view.state, lintMarks(view.state, marks)))
-  }, [marks, language, label, readOnly])
+  }, [marks, language, label, readOnly, dark])
 
   useEffect(() => {
     const view = viewRef.current

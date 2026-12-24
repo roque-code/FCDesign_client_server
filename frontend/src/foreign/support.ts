@@ -15,7 +15,7 @@ const highlight = HighlightStyle.define([
   { tag: tags.number, color: "var(--code-number)" },
 ])
 
-export function foreignSupport(language: ForeignLanguage): Extension {
+export function foreignSupport(language: ForeignLanguage, dark = document.documentElement.dataset.theme === "dark"): Extension {
   const reserved = new Set(keywordsFor(language))
   const rules = { reserved, hashComment: hashComment(language) }
   const mode = StreamLanguage.define<{ mode: ScanMode }>({
@@ -52,10 +52,19 @@ export function foreignSupport(language: ForeignLanguage): Extension {
     mode,
     indent,
     syntaxHighlighting(highlight),
-    EditorView.theme({
-      "&": { background: "var(--sheet)", color: "var(--ink)", height: "100%" },
-      ".cm-gutters": { background: "var(--panel)", color: "var(--muted)", border: "none" },
-      ".cm-scroller": { overflow: "auto" },
-    }),
+    EditorView.theme(
+      {
+        "&": { background: "var(--sheet)", color: "var(--ink)", height: "100%" },
+        ".cm-gutters": { background: "var(--panel)", color: "var(--muted)", border: "none" },
+        ".cm-scroller": { overflow: "auto" },
+        ".cm-tooltip": {
+          background: "var(--sheet)",
+          color: "var(--ink)",
+          border: "1px solid var(--line)",
+        },
+        ".cm-tooltip .cm-diagnostic": { color: "var(--ink)" },
+      },
+      { dark },
+    ),
   ]
 }

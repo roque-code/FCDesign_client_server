@@ -2299,6 +2299,16 @@ button.fold {
 .cm-snippetFieldPosition { border-left: 2px solid var(--accent); }
 .cm-tooltip.cm-tooltip-autocomplete > ul { max-height: 18rem; min-width: 16rem; }
 .cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
+.cm-editor .cm-tooltip,
+.cm-tooltip.cm-tooltip-lint {
+  background: var(--sheet);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.cm-editor .cm-tooltip .cm-diagnostic,
+.cm-editor .cm-tooltip .cm-diagnosticText {
+  color: var(--ink);
+}
 .foreign-editor .cm-snippetField {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
   border-radius: 3px;

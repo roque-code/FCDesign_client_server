@@ -47,25 +47,38 @@ export function browserStorage(): Storage | null {
 export function followPointer(event: ReactPointerEvent<HTMLElement>, axis: "x" | "y", onMove: (position: number) => void) {
   event.preventDefault()
   const handle = event.currentTarget
+  const pointerId = event.pointerId
   try {
-    handle.setPointerCapture(event.pointerId)
+    handle.setPointerCapture(pointerId)
   } catch {
-    /* El arrastre sigue por los eventos del propio separador. */
+    /* El arrastre sigue por los eventos de la ventana. */
   }
   const page = document.body
   const cursor = page.style.cursor
   const select = page.style.userSelect
   page.style.cursor = axis === "x" ? "col-resize" : "row-resize"
   page.style.userSelect = "none"
-  const move = (ev: PointerEvent) => onMove(axis === "x" ? ev.clientX : ev.clientY)
-  const stop = () => {
-    handle.removeEventListener("pointermove", move)
-    handle.removeEventListener("pointerup", stop)
-    handle.removeEventListener("pointercancel", stop)
+  let done = false
+  const move = (ev: PointerEvent) => {
+    if (done || ev.pointerId !== pointerId) return
+    onMove(axis === "x" ? ev.clientX : ev.clientY)
+  }
+  const stop = (ev?: Event) => {
+    if (done) return
+    if (ev && "pointerId" in ev && (ev as PointerEvent).pointerId !== pointerId) return
+    done = true
+    window.removeEventListener("pointermove", move)
+    window.removeEventListener("pointerup", stop)
+    window.removeEventListener("pointercancel", stop)
+    try {
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId)
+    } catch {
+      /* El puntero ya se había soltado. */
+    }
     page.style.cursor = cursor
     page.style.userSelect = select
   }
-  handle.addEventListener("pointermove", move)
-  handle.addEventListener("pointerup", stop)
-  handle.addEventListener("pointercancel", stop)
+  window.addEventListener("pointermove", move)
+  window.addEventListener("pointerup", stop)
+  window.addEventListener("pointercancel", stop)
 }
