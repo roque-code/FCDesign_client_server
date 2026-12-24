@@ -252,7 +252,12 @@ function openNassi(payload: { name?: string; source?: string; semicolons: boolea
     </LeaveSubjectProvider>
   ) : subject === "objetos" ? (
     <LeaveSubjectProvider leave={leaveSubject}>
-      <UmlStudio account={account} onAccount={holdAccount} />
+      <div className="screen-slot" hidden={screen !== "editor"}>
+        <UmlStudio account={account} onAccount={holdAccount} onOpenCommunities={() => setScreen("communities")} />
+      </div>
+      {screen === "communities" && (
+        <CommunitiesPanel account={account} onAccount={holdAccount} onBack={backToEditor} />
+      )}
     </LeaveSubjectProvider>
   ) : subject !== "fundamentos" ? (
     chatOpen ? (

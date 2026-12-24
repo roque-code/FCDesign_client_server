@@ -50,7 +50,7 @@ describe("materia de programación orientada a objetos", () => {
     const html = renderToStaticMarkup(
       <LocaleProvider locale="es">
         <LeaveSubjectProvider leave={() => undefined}>
-          <UmlStudio account={account()} onAccount={() => undefined} />
+          <UmlStudio account={account()} onAccount={() => undefined} onOpenCommunities={() => undefined} />
         </LeaveSubjectProvider>
       </LocaleProvider>,
     )
@@ -71,9 +71,37 @@ describe("materia de programación orientada a objetos", () => {
     expect(html).not.toContain(">Traducir<")
     expect(html).toContain("Suelta aquí las figuras")
     expect(html).toContain(">Materias<")
+    expect(html).toContain(">Unirme<")
+    expect(html).not.toContain(">Comunidades<")
     expect(html).not.toContain("Pseudocódigo")
     expect(html).not.toContain("Ejecutar")
     expect(html).not.toContain("Nassi")
+  })
+
+  it("muestra Unirme al alumno y al docente, y Comunidades solo al docente con esa función", () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined })
+    const teacher = account()
+    teacher.role = "teacher"
+    teacher.access = { ...teacher.access!, features: { communities: true } }
+    const html = renderToStaticMarkup(
+      <LocaleProvider locale="es">
+        <LeaveSubjectProvider leave={() => undefined}>
+          <UmlStudio account={teacher} onAccount={() => undefined} onOpenCommunities={() => undefined} />
+        </LeaveSubjectProvider>
+      </LocaleProvider>,
+    )
+    expect(html).toContain(">Unirme<")
+    expect(html).toContain(">Comunidades<")
+    teacher.access = { ...teacher.access!, features: { communities: false } }
+    const hidden = renderToStaticMarkup(
+      <LocaleProvider locale="es">
+        <LeaveSubjectProvider leave={() => undefined}>
+          <UmlStudio account={teacher} onAccount={() => undefined} onOpenCommunities={() => undefined} />
+        </LeaveSubjectProvider>
+      </LocaleProvider>,
+    )
+    expect(hidden).toContain(">Unirme<")
+    expect(hidden).not.toContain(">Comunidades<")
   })
 
   it("dibuja el ejemplo con herencia, composición y visibilidad", () => {

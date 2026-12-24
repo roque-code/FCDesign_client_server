@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react"
 
-import type { Account, Translation } from "../api"
-import { translate, useLocale, useT, type MessageKey } from "../i18n"
+import { accessOf, api, ApiError, type Account, type Translation } from "../api"
+import { translate, translatedMessage, useLocale, useT, type MessageKey } from "../i18n"
 import { TranslateDialog } from "../workbench/TranslateDialog"
 import { AccountIdentity } from "../shell/Identity"
 import { Logo } from "../shell/Logo"
@@ -541,9 +541,11 @@ function Inspector({
 export function UmlStudio({
   account,
   onAccount,
+  onOpenCommunities,
 }: {
   account: Account
   onAccount: (account: Account) => void
+  onOpenCommunities: () => void
 }) {
   const locale = useLocale()
   const t = useT()
@@ -561,10 +563,16 @@ export function UmlStudio({
   const [translateOpen, setTranslateOpen] = useState(false)
   const [translations, setTranslations] = useState<Translation[]>([])
   const [menuOpen, setMenuOpen] = useState(false)
+  const [joinOpen, setJoinOpen] = useState(false)
+  const [joinCode, setJoinCode] = useState("")
+  const [joinError, setJoinError] = useState("")
+  const [joinMessage, setJoinMessage] = useState("")
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const joinRef = useRef<HTMLDivElement>(null)
+  const access = accessOf(account)
   const nameRef = useRef<HTMLInputElement>(null)
   const gestureRef = useRef<Gesture | null>(null)
   const chooseRef = useRef<(id: string) => void>(() => undefined)
@@ -652,6 +660,23 @@ export function UmlStudio({
       window.removeEventListener("keydown", onKey)
     }
   }, [menuOpen])
+
+  useEffect(() => {
+    if (!joinOpen) return
+    function onPointer(event: PointerEvent) {
+      if (joinRef.current?.contains(event.target as Node)) return
+      setJoinOpen(false)
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setJoinOpen(false)
+    }
+    window.addEventListener("pointerdown", onPointer)
+    window.addEventListener("keydown", onKey)
+    return () => {
+      window.removeEventListener("pointerdown", onPointer)
+      window.removeEventListener("keydown", onKey)
+    }
+  }, [joinOpen])
 
   useEffect(() => {
     if (!notice) return
@@ -1168,6 +1193,76 @@ export function UmlStudio({
           )}
         </div>
         <div className="actions">
+          {account.role === "student" || account.role === "teacher" ? (
+            <div className="functions" ref={joinRef}>
+              <button
+                className="top-action"
+                type="button"
+                aria-expanded={joinOpen}
+                onClick={() => {
+                  setMenuOpen(false)
+                  setJoinError("")
+                  setJoinMessage("")
+                  setJoinOpen((open) => !open)
+                }}
+              >
+                {t("joinCommunity")}
+              </button>
+              {joinOpen ? (
+                <form
+                  className="functions-menu"
+                  role="dialog"
+                  aria-label={t("joinCommunityTitle")}
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    setJoinError("")
+                    setJoinMessage("")
+                    void api
+                      .joinCommunity(joinCode.trim())
+                      .then((joined) => {
+                        setJoinMessage(t("joinedCommunity", { name: joined.name }))
+                        setJoinCode("")
+                      })
+                      .catch((caught: unknown) => {
+                        setJoinError(caught instanceof ApiError ? translatedMessage(caught.message) : t("joinFailed"))
+                      })
+                  }}
+                >
+                  <h2>{t("joinCommunityTitle")}</h2>
+                  <p className="note">{t("joinCommunityNote")}</p>
+                  <label>
+                    {t("joinCode")}
+                    <input
+                      value={joinCode}
+                      autoComplete="off"
+                      spellCheck={false}
+                      maxLength={12}
+                      onChange={(event) => setJoinCode(event.target.value)}
+                      required
+                    />
+                  </label>
+                  {joinMessage ? <p className="note">{joinMessage}</p> : null}
+                  {joinError ? <p className="error">{joinError}</p> : null}
+                  <button className="primary" type="submit">
+                    {t("joinCommunity")}
+                  </button>
+                </form>
+              ) : null}
+            </div>
+          ) : null}
+          {account.role === "teacher" && access.features.communities === true ? (
+            <button
+              className="top-action"
+              type="button"
+              onClick={() => {
+                setMenuOpen(false)
+                setJoinOpen(false)
+                onOpenCommunities()
+              }}
+            >
+              {t("communities")}
+            </button>
+          ) : null}
           <LeaveSubjectButton />
         </div>
       </header>
