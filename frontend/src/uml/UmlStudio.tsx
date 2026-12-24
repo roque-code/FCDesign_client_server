@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react"
 
 import { accessOf, api, ApiError, type Account, type ClassroomStudent, type Translation } from "../api"
 import { translate, translatedMessage, useLocale, useT, type MessageKey } from "../i18n"
@@ -166,16 +166,15 @@ function TypeField({
   types: string[]
   onChange: (value: string) => void
 }) {
-  const listId = useId()
+  const options = value && !types.includes(value) ? [value, ...types] : types
   return (
-    <>
-      <input value={value} maxLength={40} list={listId} spellCheck={false} autoComplete="off" onChange={(event) => onChange(event.target.value)} />
-      <datalist id={listId}>
-        {types.map((item) => (
-          <option key={item} value={item} />
-        ))}
-      </datalist>
-    </>
+    <select value={value} onChange={(event) => onChange(event.target.value)}>
+      {options.map((item) => (
+        <option key={item} value={item}>
+          {item}
+        </option>
+      ))}
+    </select>
   )
 }
 
@@ -1231,7 +1230,7 @@ export function UmlStudio({
           : t("umlLinkSecond")
   const status = notice || (linking && pendingId ? secondHint : "") || (linking ? firstHint : "")
   const mode = panning ? "is-panning" : tool === "move" ? "is-move" : "is-link"
-  const types = [...DATA_TYPES, ...classNames(project.nodes)]
+  const types = [...new Set([...DATA_TYPES, ...classNames(project.nodes)])]
   const shownGroup = reviewedStudent && !reviewedStudent.communities.includes(reviewGroup)
     ? reviewedStudent.communities[0] ?? ""
     : students.some((item) => item.communities.includes(reviewGroup)) ? reviewGroup : ""
