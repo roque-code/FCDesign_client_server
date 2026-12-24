@@ -3228,7 +3228,16 @@
     justify-items: start;
   }
 
-  .roster-list button {
+  .roster-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .roster-side {
+    justify-content: flex-start;
+  }
+
+  .roster-list .roster-open,
+  .roster-list > li > button:only-child {
     grid-template-columns: auto minmax(0, 1fr);
   }
 
