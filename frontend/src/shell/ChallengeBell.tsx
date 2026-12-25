@@ -20,13 +20,15 @@ let owner = 0
 
 function pull(force: boolean): void {
   if (inflight || (!force && Date.now() - pulledAt < FRESH)) return
-  inflight = api
-    .labPaths()
+  inflight = Promise.all([
+    api.labPaths("fundamentos"),
+    api.labPaths("objetos").catch(() => ({ results: [] as LabPath[] })),
+  ])
     .then(
-      (payload) => {
+      ([fundamentos, objetos]) => {
         pulledAt = Date.now()
-        latest = payload.results
-        for (const listener of listeners) listener(payload.results)
+        latest = [...fundamentos.results, ...objetos.results]
+        for (const listener of listeners) listener(latest)
       },
       () => {
         for (const listener of listeners) listener(null)

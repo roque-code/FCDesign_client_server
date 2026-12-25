@@ -1535,6 +1535,18 @@ const es = {
   examsLimit: "Llegaste al máximo de exámenes.",
   examsNotAssigned: "El examen todavía no está asignado.",
   rights: "© {year} R&J Integra Soluciones Tecnológicas. Todos los derechos reservados.",
+  usecaseActor: "Actor",
+  usecaseCase: "Caso de uso",
+  usecaseSystem: "Sistema",
+  usecaseInclude: "Include",
+  usecaseExtend: "Extend",
+  usecaseCanvas: "Editor de diagrama de casos de uso",
+  usecaseDiagram: "Casos de uso",
+  usecaseSolution: "Diagrama de casos de uso de la solución",
+  classCanvas: "Editor de diagrama de clases",
+  classDiagram: "Diagrama de clases",
+  classSolution: "Diagrama de clases de la solución",
+  diagramChoice: "Diagrama para resolver el reto",
 }
 
 const en: { [Key in keyof typeof es]: string } = {
@@ -3070,6 +3082,18 @@ const en: { [Key in keyof typeof es]: string } = {
   examsLimit: "You reached the maximum number of exams.",
   examsNotAssigned: "The exam is not assigned yet.",
   rights: "© {year} R&J Integra Soluciones Tecnológicas. All rights reserved.",
+  usecaseActor: "Actor",
+  usecaseCase: "Use case",
+  usecaseSystem: "System",
+  usecaseInclude: "Include",
+  usecaseExtend: "Extend",
+  usecaseCanvas: "Use case diagram editor",
+  usecaseDiagram: "Use cases",
+  usecaseSolution: "Use case diagram of the solution",
+  classCanvas: "Class diagram editor",
+  classDiagram: "Class diagram",
+  classSolution: "Class diagram of the solution",
+  diagramChoice: "Diagram required to solve the challenge",
 }
 
 const catalogs = { es, en }

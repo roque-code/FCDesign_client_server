@@ -103,9 +103,11 @@ function progressOf(path: LabPath): { done: number; total: number; grade: number
 export function PathHome({
   initialPathId = null,
   onOpen,
+  subject = "fundamentos",
 }: {
   initialPathId?: string | null
   onOpen: (challengeId: string, pathId: string) => void
+  subject?: "fundamentos" | "objetos"
 }) {
   const t = useT()
   const [paths, setPaths] = useState<LabPath[] | null>(null)
@@ -114,7 +116,7 @@ export function PathHome({
 
   useEffect(() => {
     let cancelled = false
-    void api.labPaths().then(
+    void api.labPaths(subject).then(
       (result) => {
         if (cancelled) return
         setPaths(result.results)
@@ -127,7 +129,7 @@ export function PathHome({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [subject])
 
   const path = paths?.find((item) => item.id === pathId) ?? null
 

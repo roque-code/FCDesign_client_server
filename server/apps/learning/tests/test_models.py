@@ -4,7 +4,7 @@ import pytest
 from django.db import IntegrityError, transaction
 
 from apps.accounts.models import User
-from apps.learning.catalog import CONCEPTS
+from apps.learning.catalog import CONCEPTS, OBJETOS_CONCEPTS
 from apps.learning.models import (
     Challenge,
     ChallengeAttempt,
@@ -48,7 +48,7 @@ def _challenge(name: str = "Ruta de prueba", title: str = "Total") -> Challenge:
 
 def test_el_catalogo_de_conceptos_queda_cargado(db):
     stored = set(Concept.objects.values_list("key", "name"))
-    assert stored == set(CONCEPTS)
+    assert stored == set(CONCEPTS) | set(OBJETOS_CONCEPTS)
     assert str(Concept.objects.get(key="while")) == "Ciclo mientras"
 
 

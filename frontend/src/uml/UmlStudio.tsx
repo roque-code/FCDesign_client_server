@@ -564,11 +564,13 @@ export function UmlStudio({
   onAccount,
   onOpenCommunities,
   onOpenLanguages,
+  onOpenLab,
 }: {
   account: Account
   onAccount: (account: Account) => void
   onOpenCommunities: () => void
   onOpenLanguages: () => void
+  onOpenLab: () => void
 }) {
   const locale = useLocale()
   const t = useT()
@@ -1327,6 +1329,18 @@ export function UmlStudio({
           >
             {t("foreignOpen")}
           </button>
+          {accessOf(account).features.lab === true ? (
+            <button
+              className="top-action"
+              type="button"
+              onClick={() => {
+                setJoinOpen(false)
+                onOpenLab()
+              }}
+            >
+              {t("lab")}
+            </button>
+          ) : null}
           <LeaveSubjectButton />
         </div>
       </header>

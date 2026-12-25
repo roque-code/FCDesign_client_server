@@ -21,19 +21,25 @@ from apps.learning.authoring import (
     update_entry,
     update_path,
 )
-from apps.learning.csv_import import export_challenges, formats_payload, import_challenges, template_csv
+from apps.learning.csv_import import (
+    export_challenges,
+    formats_payload,
+    import_challenges,
+    template_csv,
+)
 from apps.learning.figures import store_figure, visible_figure
+from apps.learning.subjects import request_lab_subject
 from config.errors import DomainError
 
 
 class CatalogView(APIView):
     def get(self, request: Request) -> Response:
-        return Response(catalog_payload(current_user(request)))
+        return Response(catalog_payload(current_user(request), request_lab_subject(request)))
 
 
 class BankView(APIView):
     def get(self, request: Request) -> Response:
-        return Response(bank_payload(current_user(request)))
+        return Response(bank_payload(current_user(request), request_lab_subject(request)))
 
 
 class ChallengeCsvView(APIView):
@@ -44,13 +50,17 @@ class ChallengeCsvView(APIView):
             return Response(formats_payload())
         if request.query_params.get("contenido") == "retos":
             shelf = request.query_params.get("banco") or "catalogo"
-            return Response(export_challenges(teacher, kind, shelf))
+            return Response(export_challenges(teacher, kind, shelf, request_lab_subject(request)))
         return Response({"tipo": kind, "filename": f"{kind}.csv", "csv": template_csv(kind)})
 
     def post(self, request: Request) -> Response:
         teacher = _teacher(request)
         data = object_body(request.data)
-        return Response(import_challenges(teacher, data.get("csv")), status=201)
+        payload = dict(data)
+        payload["subject"] = request_lab_subject(request)
+        return Response(
+            import_challenges(teacher, payload.get("csv"), payload["subject"]), status=201
+        )
 
 
 def _teacher(request: Request):
@@ -62,10 +72,12 @@ def _teacher(request: Request):
 
 class AuthoredListView(APIView):
     def get(self, request: Request) -> Response:
-        return Response(list_paths(current_user(request)))
+        return Response(list_paths(current_user(request), request_lab_subject(request)))
 
     def post(self, request: Request) -> Response:
-        return Response(create_path(current_user(request), object_body(request.data)), status=201)
+        data = object_body(request.data)
+        data["subject"] = request_lab_subject(request)
+        return Response(create_path(current_user(request), data), status=201)
 
 
 class AuthoredDetailView(APIView):
@@ -99,7 +111,10 @@ class ChallengeFigureView(APIView):
 class AuthoredChallengeCollectionView(APIView):
     def post(self, request: Request) -> Response:
         return Response(
-            create_challenge(current_user(request), object_body(request.data)),
+            create_challenge(
+                current_user(request),
+                {**object_body(request.data), "subject": request_lab_subject(request)},
+            ),
             status=201,
         )
 

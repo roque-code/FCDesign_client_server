@@ -51,6 +51,8 @@ import {
   type ForeignDiagnostic,
 } from "../runtime"
 import { BlockWorkspace } from "./BlockWorkspace"
+import { UseCaseStudio } from "../usecase/UseCaseStudio"
+import { ClassStudio } from "../uml/ClassStudio"
 import { PromptText } from "./PromptText"
 import { SolutionCard } from "./SolutionCard"
 import { formatClock, formatWhen, stagesFor, type StageName } from "./trace"
@@ -201,6 +203,7 @@ export function ChallengePlay({
   onDone,
   onStanding,
   pasteBlocked = false,
+  subject = "fundamentos",
 }: {
   challengeId: string
   pathId?: string
@@ -209,6 +212,7 @@ export function ChallengePlay({
   onDone: () => void
   onStanding?: (standing: { points: number; rank: number }) => void
   pasteBlocked?: boolean
+  subject?: "fundamentos" | "objetos"
 }) {
   const t = useT()
   const locale = useLocale()
@@ -1611,7 +1615,13 @@ export function ChallengePlay({
                         aria-pressed={buildMode === tool}
                         onClick={() => setMode(tool)}
                       >
-                        {TOOL_LABEL[tool] ? t(TOOL_LABEL[tool]) : tool}
+                        {tool === "diagrama" && challenge.task.diagram === "class"
+                          ? t("classDiagram")
+                          : tool === "diagrama" && (subject === "objetos" || challenge.task.diagram === "usecase")
+                            ? t("usecaseDiagram")
+                            : TOOL_LABEL[tool]
+                              ? t(TOOL_LABEL[tool])
+                              : tool}
                       </button>
                     ))}
                   </div>
@@ -1643,20 +1653,38 @@ export function ChallengePlay({
               ) : null}
               {tools.includes("diagrama") ? (
                 <div className="stage-canvas is-build" hidden={buildMode !== "diagrama"}>
-                  <Composer
-                    embedded
-                    isolated
-                    active={buildMode === "diagrama"}
-                    incoming={diagramIncoming}
-                    allowedBlocks={challenge.allowed_blocks}
-                    pasteBlocked={pasteBlocked}
-                    onBack={() => undefined}
-                    onOpenInEditor={() => undefined}
-                    onSource={(next) => {
-                      setDiagramSource(next)
-                      markDirty()
-                    }}
-                  />
+                  {challenge.task.diagram === "class" ? (
+                    <ClassStudio
+                      source={diagramSource}
+                      onSource={(next) => {
+                        setDiagramSource(next)
+                        markDirty()
+                      }}
+                    />
+                  ) : subject === "objetos" || challenge.task.diagram === "usecase" ? (
+                    <UseCaseStudio
+                      source={diagramSource}
+                      onSource={(next) => {
+                        setDiagramSource(next)
+                        markDirty()
+                      }}
+                    />
+                  ) : (
+                    <Composer
+                      embedded
+                      isolated
+                      active={buildMode === "diagrama"}
+                      incoming={diagramIncoming}
+                      allowedBlocks={challenge.allowed_blocks}
+                      pasteBlocked={pasteBlocked}
+                      onBack={() => undefined}
+                      onOpenInEditor={() => undefined}
+                      onSource={(next) => {
+                        setDiagramSource(next)
+                        markDirty()
+                      }}
+                    />
+                  )}
                   {pasteBlocked ? <p className="note">{t("pasteBlockedNote")}</p> : null}
                 </div>
               ) : null}

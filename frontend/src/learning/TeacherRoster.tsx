@@ -279,7 +279,7 @@ function progressFilename(name: string): string {
   return `progreso-${cleaned || "ruta"}.csv`
 }
 
-export function TeacherRoster() {
+export function TeacherRoster({ subject = "fundamentos" }: { subject?: "fundamentos" | "objetos" }) {
   const t = useT()
   const locale = useLocale()
   const [routes, setRoutes] = useState<LabRosterRoute[] | null>(null)
@@ -293,14 +293,14 @@ export function TeacherRoster() {
   const [expandedRoutes, setExpandedRoutes] = useState<Record<string, boolean>>({})
 
   async function refreshRoster() {
-    const roster = await api.labRoster()
+    const roster = await api.labRoster(subject)
     setRoutes(roster.routes)
     setCommunities(roster.communities)
   }
 
   useEffect(() => {
     let cancelled = false
-    void api.labRoster().then(
+    void api.labRoster(subject).then(
       (roster) => {
         if (cancelled) return
         setRoutes(roster.routes)
@@ -313,7 +313,7 @@ export function TeacherRoster() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [subject])
 
   async function downloadProgress(route: LabRosterRoute, community: string) {
     setBusy(true)
@@ -336,7 +336,7 @@ export function TeacherRoster() {
     setNote("")
     setReview(null)
     try {
-      setOpened({ routeId, detail: await api.labMember(userId) })
+      setOpened({ routeId, detail: await api.labMember(userId, subject) })
     } catch (caught) {
       setError(messageOf(caught, t("rosterLoadError")))
     } finally {
@@ -372,7 +372,7 @@ export function TeacherRoster() {
       const result = await api.labReopenFocus(userId, challengeId, opened?.routeId)
       await refreshRoster()
       if (opened) {
-        setOpened({ routeId: opened.routeId, detail: await api.labMember(userId) })
+        setOpened({ routeId: opened.routeId, detail: await api.labMember(userId, subject) })
       }
       if (review?.challenge.id === challengeId) {
         setReview(result)
@@ -421,7 +421,7 @@ export function TeacherRoster() {
       const result = await api.labAdjustTime(userId, challengeId, minutes, opened?.routeId)
       await refreshRoster()
       if (opened) {
-        setOpened({ routeId: opened.routeId, detail: await api.labMember(userId) })
+        setOpened({ routeId: opened.routeId, detail: await api.labMember(userId, subject) })
       }
       if (review?.challenge.id === challengeId) {
         setReview(result)

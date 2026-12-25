@@ -1,0 +1,29 @@
+.class-studio {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.class-studio-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.class-studio-canvas {
+  position: relative;
+  min-height: 22rem;
+  height: 22rem;
+  border: 1px solid var(--line);
+  background: var(--sheet);
+}
+
+.class-studio-inspector {
+  display: grid;
+  gap: 0.45rem;
+  max-width: 36rem;
+}
+
+.class-studio.is-readonly .class-studio-canvas {
+  min-height: 16rem;
+  height: 16rem;
+}

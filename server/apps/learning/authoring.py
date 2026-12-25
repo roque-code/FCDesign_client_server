@@ -15,8 +15,18 @@ from apps.accounts.models import Profile
 from apps.accounts.services import clean_label
 from apps.classroom.models import Community, Membership
 from apps.learning.bank_data import BANK_NAME
-from apps.learning.figures import attach_figures
+from apps.learning.catalog import concept_keys_for
+from apps.learning.classdiagram import (
+    clean_diagram as clean_class,
+)
+from apps.learning.classdiagram import (
+    diagram_issues as class_issues,
+)
+from apps.learning.classdiagram import (
+    dump_diagram as dump_class,
+)
 from apps.learning.contest_data import CONTEST_BANK_NAME
+from apps.learning.figures import attach_figures
 from apps.learning.models import (
     Challenge,
     ChallengeAttempt,
@@ -37,6 +47,8 @@ from apps.learning.rubric import (
     resolved_stages,
     resolved_weights,
 )
+from apps.learning.subjects import FUNDAMENTOS, clean_lab_subject, is_usecase_subject
+from apps.learning.usecase import clean_diagram, diagram_issues, dump_diagram
 from config.errors import DomainError
 from language_core.block_adapter import adapt_workspace
 from language_core.block_import import workspace_from_source
@@ -62,11 +74,12 @@ def _owned(teacher, path_id) -> LearningPath:
     return path
 
 
-def _catalog():
+def _catalog(subject: str = FUNDAMENTOS):
     return Challenge.objects.filter(
         is_published=True,
         unit__path__is_published=True,
         unit__path__owner__isnull=True,
+        unit__path__subject=subject,
     ).select_related("unit__concept")
 
 
@@ -105,41 +118,51 @@ def _challenge_row(
     return row
 
 
-def _own_challenges(teacher):
+def _own_challenges(teacher, subject: str = FUNDAMENTOS):
     return Challenge.objects.filter(
         is_published=True,
         unit__path__is_bank=True,
         unit__path__owner=teacher,
+        unit__path__subject=subject,
     ).select_related("unit__concept", "unit__path")
 
 
-def _placeable(teacher):
-    return Challenge.objects.filter(is_published=True).filter(
+def _placeable(teacher, subject: str = FUNDAMENTOS):
+    return Challenge.objects.filter(is_published=True, unit__path__subject=subject).filter(
         Q(unit__path__owner__isnull=True, unit__path__is_published=True)
         | Q(unit__path__is_bank=True, unit__path__owner=teacher)
     )
 
 
-def catalog_payload(teacher) -> dict[str, object]:
+def catalog_payload(teacher, subject: str = FUNDAMENTOS) -> dict[str, object]:
     _require_teacher(teacher)
-    own = [_challenge_row(challenge) for challenge in _own_challenges(teacher).order_by("title")]
+    subject = clean_lab_subject(subject)
+    own = [
+        _challenge_row(challenge)
+        for challenge in _own_challenges(teacher, subject).order_by("title")
+    ]
     system = [
         _challenge_row(challenge)
-        for challenge in _catalog()
+        for challenge in _catalog(subject)
         .select_related("unit__path")
         .order_by("unit__position", "position")
     ]
+    keys = concept_keys_for(subject)
     concepts = [
-        {"key": concept.key, "name": concept.name} for concept in Concept.objects.order_by("name")
+        {"key": concept.key, "name": concept.name}
+        for concept in Concept.objects.filter(key__in=keys).order_by("name")
     ]
     return {"results": own + system, "concepts": concepts}
 
 
-def bank_payload(teacher) -> dict[str, object]:
+def bank_payload(teacher, subject: str = FUNDAMENTOS) -> dict[str, object]:
     """El banco compartido, con el enunciado y la solución, solo para el docente."""
     _require_teacher(teacher)
+    subject = clean_lab_subject(subject)
     path = (
-        LearningPath.objects.filter(name=BANK_NAME, is_bank=True, owner__isnull=True)
+        LearningPath.objects.filter(
+            name=BANK_NAME, is_bank=True, owner__isnull=True, subject=subject
+        )
         .prefetch_related(
             Prefetch(
                 "units",
@@ -175,7 +198,7 @@ def bank_payload(teacher) -> dict[str, object]:
             units.append(row)
             grouped[unit.concept.name] = row
     own = (
-        _own_challenges(teacher)
+        _own_challenges(teacher, subject)
         .select_related("unit__path", "unit__concept")
         .order_by("unit__position", "position")
         .prefetch_related(
@@ -198,13 +221,16 @@ def bank_payload(teacher) -> dict[str, object]:
         payload = {"name": BANK_NAME, "description": "", "units": units}
     else:
         payload = {"name": path.name, "description": path.description, "units": units}
-    payload["contest"] = _shared_bank(CONTEST_BANK_NAME)
+    payload["contest"] = _shared_bank(CONTEST_BANK_NAME) if subject == FUNDAMENTOS else None
+    payload["subject"] = subject
     return payload
 
 
 def _shared_bank(name: str) -> dict[str, object] | None:
     path = (
-        LearningPath.objects.filter(name=name, is_bank=True, owner__isnull=True)
+        LearningPath.objects.filter(
+            name=name, is_bank=True, owner__isnull=True, subject=FUNDAMENTOS
+        )
         .prefetch_related(
             Prefetch(
                 "units",
@@ -346,10 +372,11 @@ def _audience_sizes(path_ids: list) -> dict:
     return {path_id: len(ids) for path_id, ids in people.items()}
 
 
-def list_paths(teacher) -> dict[str, object]:
+def list_paths(teacher, subject: str = FUNDAMENTOS) -> dict[str, object]:
     _require_teacher(teacher)
+    subject = clean_lab_subject(subject)
     paths = list(
-        teacher.learning_paths.filter(is_bank=False)
+        teacher.learning_paths.filter(is_bank=False, subject=subject)
         .annotate(
             challenge_count=Count("entries", distinct=True),
             community_count=Count("assignments__community", distinct=True),
@@ -382,10 +409,12 @@ def _description(value: object) -> str:
 @transaction.atomic
 def create_path(teacher, data: dict) -> dict[str, object]:
     _require_teacher(teacher)
+    subject = clean_lab_subject(data.get("subject"))
     name = clean_label(data.get("name"), field="El nombre", limit=120, required=True)
     description = _description(data.get("description", ""))
     last = (
         LearningPath.objects.select_for_update()
+        .filter(subject=subject)
         .order_by("-position")
         .values_list("position", flat=True)
         .first()
@@ -396,6 +425,7 @@ def create_path(teacher, data: dict) -> dict[str, object]:
         position=(last or 0) + 1,
         is_published=False,
         owner=teacher,
+        subject=subject,
     )
     try:
         path.save()
@@ -480,7 +510,9 @@ def _optional_entry_ids(values: object, count: int) -> list[uuid.UUID | None] | 
             found.append(uuid.UUID(item))
         except ValueError as exc:
             raise DomainError(_MISSING_CHALLENGE) from exc
-    if len([item for item in found if item is not None]) != len({item for item in found if item is not None}):
+    if len([item for item in found if item is not None]) != len(
+        {item for item in found if item is not None}
+    ):
         raise DomainError("Hay un elemento repetido.")
     return found
 
@@ -492,7 +524,7 @@ def set_challenges(
     path = LearningPath.objects.select_for_update().get(pk=_owned(teacher, path_id).pk)
     ids = _challenge_id_list(challenge_ids)
     chosen = _optional_entry_ids(entry_ids, len(ids))
-    allowed = set(_placeable(teacher).filter(pk__in=ids).values_list("pk", flat=True))
+    allowed = set(_placeable(teacher, path.subject).filter(pk__in=ids).values_list("pk", flat=True))
     if set(ids) != allowed:
         raise DomainError(_MISSING_CHALLENGE)
     existing = {entry.pk: entry for entry in path.entries.all()}
@@ -561,9 +593,13 @@ def update_entry(teacher, path_id, challenge_id, data: dict) -> dict[str, object
     entry_key = data.get("entry_id")
     try:
         if isinstance(entry_key, str) and entry_key:
-            entry = path.entries.select_related("challenge").get(pk=entry_key, challenge_id=challenge_id)
+            entry = path.entries.select_related("challenge").get(
+                pk=entry_key, challenge_id=challenge_id
+            )
         else:
-            matches = list(path.entries.select_related("challenge").filter(challenge_id=challenge_id))
+            matches = list(
+                path.entries.select_related("challenge").filter(challenge_id=challenge_id)
+            )
             if len(matches) != 1:
                 raise PathEntry.DoesNotExist
             entry = matches[0]
@@ -692,12 +728,14 @@ def _phrases(value: object, field: str, *, minimum: int) -> list[str]:
     return rows
 
 
-def _bank(teacher) -> LearningPath:
-    found = LearningPath.objects.filter(owner=teacher, is_bank=True).first()
+def _bank(teacher, subject: str = FUNDAMENTOS) -> LearningPath:
+    subject = clean_lab_subject(subject)
+    found = LearningPath.objects.filter(owner=teacher, is_bank=True, subject=subject).first()
     if found is not None:
         return found
     last = (
         LearningPath.objects.select_for_update()
+        .filter(subject=subject)
         .order_by("-position")
         .values_list("position", flat=True)
         .first()
@@ -710,9 +748,10 @@ def _bank(teacher) -> LearningPath:
             is_published=True,
             is_bank=True,
             owner=teacher,
+            subject=subject,
         )
     except IntegrityError:
-        again = LearningPath.objects.filter(owner=teacher, is_bank=True).first()
+        again = LearningPath.objects.filter(owner=teacher, is_bank=True, subject=subject).first()
         if again is None:
             raise
         return again
@@ -727,8 +766,8 @@ def _concept(value: object) -> Concept:
         raise DomainError("Elige un concepto.") from exc
 
 
-def _unit_for(teacher, concept: Concept) -> LearningUnit:
-    path = _bank(teacher)
+def _unit_for(teacher, concept: Concept, subject: str = FUNDAMENTOS) -> LearningUnit:
+    path = _bank(teacher, subject)
     found = path.units.filter(concept=concept).first()
     if found is not None:
         return found
@@ -796,8 +835,25 @@ def _body(data: dict) -> tuple[str, dict[str, object], list[ChallengeTestCase]]:
     elif activity == Challenge.BUILD:
         question = _block(data.get("question"), "La pregunta", 240, required=True)
         accepted = _phrases(data.get("accepted"), "Las respuestas", minimum=1)
-        restrictions = {"question": question, "accepted": accepted, "tools": _tools(data)}
-        cases.extend(_cases(data))
+        subject = clean_lab_subject(data.get("subject"))
+        if is_usecase_subject(subject):
+            diagram_kind = _diagram_choice(data.get("diagram"))
+            if diagram_kind == "class":
+                diagram = _class_solution(data.get("source"))
+                source = dump_class(diagram)
+            else:
+                diagram = _usecase_solution(data.get("source"))
+                source = dump_diagram(diagram)
+            restrictions = {
+                "question": question,
+                "accepted": accepted,
+                "tools": ["diagrama"],
+                "diagram": diagram_kind,
+                "source": source,
+            }
+        else:
+            restrictions = {"question": question, "accepted": accepted, "tools": _tools(data)}
+            cases.extend(_cases(data))
     else:
         question = _block(data.get("question"), "La pregunta", 240, required=True)
         accepted = _phrases(data.get("accepted"), "Las respuestas", minimum=1)
@@ -936,7 +992,8 @@ def _hint_bodies(data: dict) -> list[str]:
 
 
 def _apply_content(challenge: Challenge, data: dict) -> None:
-    activity, restrictions, cases = _body(data)
+    payload = {**data, "subject": challenge.unit.path.subject}
+    activity, restrictions, cases = _body(payload)
     challenge.activity_type = activity
     challenge.restrictions = restrictions
     challenge.allowed_blocks = _allowed_blocks(data, activity)
@@ -1025,6 +1082,9 @@ def _draft(challenge: Challenge) -> dict[str, object]:
             for item in stored_cases
         ],
         "tools": tools if isinstance(tools, list) else [],
+        "diagram": (
+            restrictions.get("diagram") if isinstance(restrictions.get("diagram"), str) else ""
+        ),
         "source": source,
         "hint": hints[0] if hints else "",
         "hints": hints,
@@ -1050,6 +1110,45 @@ def _editable_challenge(teacher, challenge_id) -> Challenge:
     if not mine and not shared:
         raise DomainError("No se encontró el reto.", code=NOT_FOUND, status_code=404)
     return challenge
+
+
+def _diagram_choice(value: object) -> str:
+    if value in (None, "", "usecase", "casos", "casos de uso"):
+        return "usecase"
+    if value in ("class", "clases", "diagrama de clases"):
+        return "class"
+    raise DomainError("Elige el diagrama de casos de uso o el de clases.")
+
+
+def _usecase_solution(value: object) -> dict:
+    diagram = clean_diagram(value if isinstance(value, dict) else _load_diagram(value))
+    issues = diagram_issues(diagram)
+    if issues:
+        raise DomainError(issues[0])
+    return diagram
+
+
+def _class_solution(value: object) -> dict:
+    if isinstance(value, dict):
+        diagram = clean_class(value)
+    else:
+        if not isinstance(value, str) or not value.strip():
+            raise DomainError("Dibuja el diagrama de clases de la solución.")
+        from apps.learning.classdiagram import parse_diagram as parse_class
+
+        diagram = parse_class(value)
+    issues = class_issues(diagram)
+    if issues:
+        raise DomainError(issues[0])
+    return diagram
+
+
+def _load_diagram(value: object):
+    if not isinstance(value, str) or not value.strip():
+        raise DomainError("Dibuja el diagrama de casos de uso de la solución.")
+    from apps.learning.usecase import parse_diagram
+
+    return parse_diagram(value)
 
 
 def _unit_on(path: LearningPath, concept: Concept) -> LearningUnit:
@@ -1078,7 +1177,20 @@ def _fill(
     points = _whole(data.get("points"), "Los puntos", 1, 500, default=10)
     limit = _whole(data.get("time_limit_seconds"), "El tiempo", 1, 86400)
     assert difficulty is not None and points is not None
-    unit = _unit_for(teacher, concept) if keep_path is None else _unit_on(keep_path, concept)
+    current = (
+        keep_path.subject
+        if keep_path is not None
+        else (challenge.unit.path.subject if challenge.unit_id else FUNDAMENTOS)
+    )
+    subject = clean_lab_subject(data.get("subject"), default=current)
+    if keep_path is None:
+        unit = _unit_for(teacher, concept, subject)
+    else:
+        if keep_path.subject != subject:
+            raise DomainError("Ese reto es de otra materia.")
+        unit = _unit_on(keep_path, concept)
+    if concept.key not in concept_keys_for(subject):
+        raise DomainError("Elige un concepto.")
     if challenge.unit_id != unit.id:
         last = unit.challenges.order_by("-position").values_list("position", flat=True).first()
         challenge.position = (last or 0) + 1
@@ -1088,6 +1200,7 @@ def _fill(
     challenge.time_limit_seconds = limit
     challenge.is_published = True
     activity = _activity(data.get("activity_type"))
+    data = {**data, "subject": subject}
     stages = parse_stages(data.get("stages"), activity=activity)
     challenge.weights = parse_weights(
         data.get("weights"),

@@ -634,6 +634,7 @@ export type LabChallengeDraft = {
   expected_output: string
   cases: { name: string; inputs: string[]; expected_output: string }[]
   tools: string[]
+  diagram?: string
   source: string
   hint: string
   hints: string[]
@@ -658,6 +659,7 @@ export type LabChallengeInput = {
   expected_output: string
   cases?: { inputs: string[]; expected_output: string }[]
   tools?: string[]
+  diagram?: string
   source: string
   hints: string[]
   allowed_blocks: string[]
@@ -718,6 +720,7 @@ export type LabChallenge = {
     question?: string
     source?: string
     tools?: string[]
+    diagram?: string
     cases?: { name: string; inputs: string[]; expected_output: string }[]
     stages?: LabStages
   }
@@ -1343,44 +1346,53 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ text }),
     }),
-  labPath: () => request<LabPath>("/api/v1/learning/path/"),
-  labPaths: () => request<{ results: LabPath[] }>("/api/v1/learning/paths/"),
-  labCatalog: () =>
-    request<{ results: LabCatalogChallenge[]; concepts: LabConcept[] }>("/api/v1/learning/catalog/"),
-  labBank: () => request<LabBank>("/api/v1/learning/bank/"),
-  labCsvFormats: () => request<{ types: CsvChallengeFormat[] }>("/api/v1/learning/challenges/csv/"),
-  exportLabCsv: (tipo: string, banco: "catalogo" | "concurso") =>
-    request<{ tipo: string; filename: string; csv: string; count: number }>(
-      `/api/v1/learning/challenges/csv/?tipo=${encodeURIComponent(tipo)}&contenido=retos&banco=${banco}`,
+  labPath: (subject = "fundamentos") =>
+    request<LabPath>(`/api/v1/learning/path/?subject=${encodeURIComponent(subject)}`),
+  labPaths: (subject = "fundamentos") =>
+    request<{ results: LabPath[] }>(`/api/v1/learning/paths/?subject=${encodeURIComponent(subject)}`),
+  labCatalog: (subject = "fundamentos") =>
+    request<{ results: LabCatalogChallenge[]; concepts: LabConcept[] }>(
+      `/api/v1/learning/catalog/?subject=${encodeURIComponent(subject)}`,
     ),
-  importLabCsv: (csv: string) =>
-    request<{ created: number; titles: string[] }>("/api/v1/learning/challenges/csv/", {
-      method: "POST",
-      body: JSON.stringify({ csv }),
-    }),
+  labBank: (subject = "fundamentos") =>
+    request<LabBank>(`/api/v1/learning/bank/?subject=${encodeURIComponent(subject)}`),
+  labCsvFormats: () => request<{ types: CsvChallengeFormat[] }>("/api/v1/learning/challenges/csv/"),
+  exportLabCsv: (tipo: string, banco: "catalogo" | "concurso", subject = "fundamentos") =>
+    request<{ tipo: string; filename: string; csv: string; count: number }>(
+      `/api/v1/learning/challenges/csv/?tipo=${encodeURIComponent(tipo)}&contenido=retos&banco=${banco}&subject=${encodeURIComponent(subject)}`,
+    ),
+  importLabCsv: (csv: string, subject = "fundamentos") =>
+    request<{ created: number; titles: string[] }>(
+      `/api/v1/learning/challenges/csv/?subject=${encodeURIComponent(subject)}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ csv, subject }),
+      },
+    ),
   uploadChallengeFigure: (image: string) =>
     request<{ url: string }>("/api/v1/learning/figures/", {
       method: "POST",
       body: JSON.stringify({ image }),
     }),
-  createLabChallenge: (body: LabChallengeInput) =>
-    request<LabChallengeDraft>("/api/v1/learning/authored/challenges/", {
+  createLabChallenge: (body: LabChallengeInput, subject = "fundamentos") =>
+    request<LabChallengeDraft>(`/api/v1/learning/authored/challenges/?subject=${encodeURIComponent(subject)}`, {
       method: "POST",
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, subject }),
     }),
   labChallenge: (id: string) => request<LabChallengeDraft>(`/api/v1/learning/authored/challenges/${id}/`),
-  updateLabChallenge: (id: string, body: LabChallengeInput) =>
+  updateLabChallenge: (id: string, body: LabChallengeInput, subject = "fundamentos") =>
     request<LabChallengeDraft>(`/api/v1/learning/authored/challenges/${id}/`, {
       method: "PATCH",
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, subject }),
     }),
   deleteLabChallenge: (id: string) =>
     request<void>(`/api/v1/learning/authored/challenges/${id}/`, { method: "DELETE" }),
-  authoredPaths: () => request<{ results: LabAuthoredSummary[] }>("/api/v1/learning/authored/"),
-  createLabPath: (name: string, description: string) =>
-    request<LabAuthoredPath>("/api/v1/learning/authored/", {
+  authoredPaths: (subject = "fundamentos") =>
+    request<{ results: LabAuthoredSummary[] }>(`/api/v1/learning/authored/?subject=${encodeURIComponent(subject)}`),
+  createLabPath: (name: string, description: string, subject = "fundamentos") =>
+    request<LabAuthoredPath>(`/api/v1/learning/authored/?subject=${encodeURIComponent(subject)}`, {
       method: "POST",
-      body: JSON.stringify({ name, description }),
+      body: JSON.stringify({ name, description, subject }),
     }),
   labAuthored: (id: string) => request<LabAuthoredPath>(`/api/v1/learning/authored/${id}/`),
   updateLabPath: (id: string, body: { name?: string; description?: string; is_published?: boolean }) =>
@@ -1418,15 +1430,18 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ community_ids: communityIds, student_ids: studentIds }),
     }),
-  labRoster: () =>
-    request<{ routes: LabRosterRoute[]; communities: LabRosterCommunity[] }>("/api/v1/learning/roster/"),
+  labRoster: (subject = "fundamentos") =>
+    request<{ routes: LabRosterRoute[]; communities: LabRosterCommunity[] }>(
+      `/api/v1/learning/roster/?subject=${encodeURIComponent(subject)}`,
+    ),
   labProgressCsv: (pathId: string, lang: "es" | "en", community = "") =>
     requestText(
       `/api/v1/learning/roster/${pathId}/progress/?lang=${lang}${
         community === "" ? "" : `&community=${encodeURIComponent(community)}`
       }`,
     ),
-  labMember: (userId: number) => request<LabMemberProgress>(`/api/v1/learning/roster/${userId}/`),
+  labMember: (userId: number, subject = "fundamentos") =>
+    request<LabMemberProgress>(`/api/v1/learning/roster/${userId}/?subject=${encodeURIComponent(subject)}`),
   labMemberWork: (userId: number, challengeId: string, pathId?: string) =>
     request<LabMemberWork>(
       `/api/v1/learning/roster/${userId}/challenges/${challengeId}/${pathId ? `?path_id=${encodeURIComponent(pathId)}` : ""}`,

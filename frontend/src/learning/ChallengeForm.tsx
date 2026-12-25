@@ -7,6 +7,8 @@ import { PromptText } from "./PromptText"
 import { htmlToMarkdown } from "./promptMarkdown"
 import { TOOL_GROUPS } from "./toolbox"
 import { WeightFields } from "./WeightFields"
+import { UseCaseStudio } from "../usecase/UseCaseStudio"
+import { ClassStudio } from "../uml/ClassStudio"
 import {
   defaultStages,
   defaultWeights,
@@ -60,11 +62,13 @@ export function ChallengeForm({
   concepts,
   onCancel,
   onSaved,
+  subject = "fundamentos",
 }: {
   challengeId: string | null
   concepts: LabConcept[]
   onCancel: () => void
   onSaved: (draft: LabChallengeDraft) => void
+  subject?: "fundamentos" | "objetos"
 }) {
   const t = useT()
   const locale = useLocale()
@@ -87,7 +91,9 @@ export function ChallengeForm({
   const [expected, setExpected] = useState("")
   const [cases, setCases] = useState<{ inputs: string; expected: string }[]>([{ inputs: "", expected: "" }])
   const [gradeCases, setGradeCases] = useState(true)
-  const [tools, setTools] = useState<string[]>(["codigo", "diagrama", "bloques"])
+  const objetos = subject === "objetos"
+  const [diagram, setDiagram] = useState<"usecase" | "class">("usecase")
+  const [tools, setTools] = useState<string[]>(objetos ? ["diagrama"] : ["codigo", "diagrama", "bloques"])
   const [source, setSource] = useState("")
   const [sourceCaret, setSourceCaret] = useState<number | null>(null)
   const [limitBlocks, setLimitBlocks] = useState(false)
@@ -137,7 +143,14 @@ export function ChallengeForm({
             ? loaded.map((item) => ({ inputs: item.inputs.join("\n"), expected: shownOutput(item.expected_output) }))
             : [{ inputs: "", expected: "" }],
         )
-        setTools(draft.activity_type === "build" && draft.tools.length > 0 ? draft.tools : ["bloques"])
+        setTools(
+          draft.activity_type === "build" && draft.tools.length > 0
+            ? draft.tools
+            : objetos
+              ? ["diagrama"]
+              : ["bloques"],
+        )
+        setDiagram(draft.diagram === "class" ? "class" : "usecase")
         setSource(draft.source)
         setLimitBlocks(draft.allowed_blocks.length > 0)
         setBlocks(draft.allowed_blocks)
@@ -165,15 +178,15 @@ export function ChallengeForm({
       setError(t("badMinutes"))
       return
     }
-    if (activity === "build" && tools.length === 0) {
+    if (activity === "build" && !objetos && tools.length === 0) {
       setError(t("needTool"))
       return
     }
-    if (activity === "build" && gradeCases && cases.some((item) => item.expected.trim() === "")) {
+    if (activity === "build" && !objetos && gradeCases && cases.some((item) => item.expected.trim() === "")) {
       setError(t("needCaseOutput"))
       return
     }
-    if (activity === "build" && limitBlocks && blocks.length === 0) {
+    if (activity === "build" && !objetos && limitBlocks && blocks.length === 0) {
       setError(t("needBlock"))
       return
     }
@@ -199,13 +212,14 @@ export function ChallengeForm({
               .filter((item) => item.text.length > 0),
       question: question.trim(),
       accepted: lines(accepted),
-      inputs: activity === "build" && gradeCases ? inputLines(cases[0]?.inputs ?? "") : inputLines(inputs),
-      expected_output: activity === "build" && gradeCases ? (cases[0]?.expected ?? "") : expected,
+      inputs: activity === "build" && gradeCases && !objetos ? inputLines(cases[0]?.inputs ?? "") : inputLines(inputs),
+      expected_output: activity === "build" && gradeCases && !objetos ? (cases[0]?.expected ?? "") : expected,
       cases:
-        activity === "build" && gradeCases
+        activity === "build" && gradeCases && !objetos
           ? cases.map((item) => ({ inputs: inputLines(item.inputs), expected_output: item.expected }))
           : [],
-      tools: activity === "build" ? tools : [],
+      tools: activity === "build" ? (objetos ? ["diagrama"] : tools) : [],
+      diagram: activity === "build" && objetos ? diagram : undefined,
       source,
       hints: hints.map((item) => item.trim()).filter((item) => item.length > 0),
       allowed_blocks: activity === "build" && limitBlocks ? blocks : [],
@@ -215,8 +229,8 @@ export function ChallengeForm({
     setSaving(true)
     try {
       const saved = challengeId
-        ? await api.updateLabChallenge(challengeId, body)
-        : await api.createLabChallenge(body)
+        ? await api.updateLabChallenge(challengeId, body, subject)
+        : await api.createLabChallenge(body, subject)
       onSaved(saved)
     } catch (caught) {
       setError(messageOf(caught))
@@ -505,6 +519,44 @@ export function ChallengeForm({
       ) : null}
       {activity === "build" ? (
         <>
+          {objetos ? (
+            <div className="usecase-solution">
+              <fieldset className="block-picker">
+                <legend>{t("diagramChoice")}</legend>
+                <label className="check-line">
+                  <input
+                    type="radio"
+                    name="diagram-choice"
+                    checked={diagram === "usecase"}
+                    onChange={() => {
+                      setDiagram("usecase")
+                      setSource("")
+                    }}
+                  />
+                  {t("usecaseDiagram")}
+                </label>
+                <label className="check-line">
+                  <input
+                    type="radio"
+                    name="diagram-choice"
+                    checked={diagram === "class"}
+                    onChange={() => {
+                      setDiagram("class")
+                      setSource("")
+                    }}
+                  />
+                  {t("classDiagram")}
+                </label>
+              </fieldset>
+              <p>{diagram === "class" ? t("classSolution") : t("usecaseSolution")}</p>
+              {diagram === "class" ? (
+                <ClassStudio source={source} onSource={setSource} />
+              ) : (
+                <UseCaseStudio source={source} onSource={setSource} />
+              )}
+            </div>
+          ) : (
+          <>
           <fieldset className="block-picker">
             <legend>{t("toolsLegend")}</legend>
             {BUILD_TOOLS.map((tool) => (
@@ -616,6 +668,8 @@ export function ChallengeForm({
               ))}
             </div>
           ) : null}
+          </>
+          )}
         </>
       ) : null}
       {activity === "predict" ? (

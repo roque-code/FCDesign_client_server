@@ -312,7 +312,7 @@ def _route_activity(path, user_ids: list[int]) -> dict[int, dict[str, object]]:
     return result
 
 
-def roster_payload(teacher) -> dict[str, object]:
+def roster_payload(teacher, subject: str | None = None) -> dict[str, object]:
     _require_teacher(teacher)
     user_ids = _member_ids(teacher)
     users = [
@@ -327,7 +327,7 @@ def roster_payload(teacher) -> dict[str, object]:
     grouped: dict[str, dict[str, object]] = {}
     for user in users:
         standing = standing_of(user)
-        for path in visible_paths(user):
+        for path in visible_paths(user, subject):
             key = str(path.id)
             bucket = grouped.get(key)
             if bucket is None:
@@ -427,13 +427,13 @@ def _scored_path(member, path) -> dict[str, object]:
     }
 
 
-def member_progress(teacher, user_id: int) -> dict[str, object]:
+def member_progress(teacher, user_id: int, subject: str | None = None) -> dict[str, object]:
     _require_teacher(teacher)
     if user_id not in set(_member_ids(teacher)):
         raise DomainError("No se encontró a esa persona.", code=NOT_FOUND, status_code=404)
     member = get_user_model().objects.select_related("profile").get(pk=user_id)
     paths: list[dict[str, object]] = []
-    for path in visible_paths(member):
+    for path in visible_paths(member, subject):
         paths.append(_scored_path(member, path))
     mastery = [
         {"concept": row.concept.name, "level": row.level}
@@ -519,7 +519,9 @@ def reopen_focus_attempt(
             and limit > 0
             and used >= limit
         ):
-            raise DomainError("Ya no queda tiempo en ese intento.", code="conflict", status_code=409)
+            raise DomainError(
+                "Ya no queda tiempo en ese intento.", code="conflict", status_code=409
+            )
         raise DomainError(
             "Solo se puede reactivar un intento cerrado por salir de la plataforma.",
             code="conflict",

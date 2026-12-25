@@ -258,8 +258,12 @@ function openNassi(payload: { name?: string; source?: string; semicolons: boolea
           onAccount={holdAccount}
           onOpenCommunities={() => setScreen("communities")}
           onOpenLanguages={() => setScreen("languages")}
+          onOpenLab={() => setScreen("lab")}
         />
       </div>
+      {screen === "lab" && (
+        <LearningLab account={account} onAccount={holdAccount} onBack={backToEditor} subject="objetos" />
+      )}
       {screen === "languages" && (
         <ForeignBench account={account} onAccount={holdAccount} onBack={backToEditor} peek="diagram" />
       )}

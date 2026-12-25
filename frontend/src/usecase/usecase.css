@@ -1,0 +1,63 @@
+.usecase-studio {
+  display: grid;
+  gap: 0.6rem;
+  min-height: 22rem;
+}
+
+.usecase-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.usecase-canvas {
+  width: 100%;
+  min-height: 22rem;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  touch-action: none;
+}
+
+.usecase-canvas circle,
+.usecase-canvas ellipse,
+.usecase-canvas rect,
+.usecase-canvas line {
+  fill: var(--sheet);
+  stroke: var(--ink);
+  stroke-width: 1.6;
+}
+
+.usecase-canvas .usecase-note {
+  fill: color-mix(in srgb, var(--sheet) 80%, #f4e7b0);
+}
+
+.usecase-canvas text {
+  fill: var(--ink);
+  font-size: 12px;
+}
+
+.usecase-canvas .is-selected circle,
+.usecase-canvas .is-selected ellipse,
+.usecase-canvas .is-selected rect {
+  stroke: var(--accent, #2f6fed);
+  stroke-width: 2.4;
+}
+
+.usecase-edge {
+  fill: none;
+}
+
+.usecase-include,
+.usecase-extend {
+  stroke-dasharray: 6 4;
+}
+
+.usecase-edge-label {
+  font-size: 11px;
+}
+
+.usecase-name {
+  display: grid;
+  gap: 0.25rem;
+  max-width: 20rem;
+}

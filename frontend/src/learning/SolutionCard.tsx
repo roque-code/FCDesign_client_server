@@ -7,6 +7,9 @@ import { LANGUAGE_LABELS, type ForeignLanguage } from "../foreign/keywords"
 import { useLocale, useT, type MessageKey } from "../i18n"
 import { keywordSet } from "../words"
 import { BlockWorkspace } from "./BlockWorkspace"
+import { UseCaseStudio } from "../usecase/UseCaseStudio"
+import { ClassStudio } from "../uml/ClassStudio"
+import { looksLikeClassDiagram } from "../uml/classSource"
 import { HighlightedCode } from "./HighlightedCode"
 
 const TOOL_LABEL: Record<string, MessageKey> = {
@@ -87,15 +90,23 @@ export function SolutionCard({
       ) : null}
       {showDiagram ? (
         <div className="answer-stage">
-          <Composer
-            embedded
-            isolated
-            preview
-            active
-            incoming={incoming}
-            onBack={() => undefined}
-            onOpenInEditor={() => undefined}
-          />
+          {solution.source.trim().startsWith("{") ? (
+            looksLikeClassDiagram(solution.source) ? (
+              <ClassStudio source={solution.source} readOnly />
+            ) : (
+              <UseCaseStudio source={solution.source} readOnly />
+            )
+          ) : (
+            <Composer
+              embedded
+              isolated
+              preview
+              active
+              incoming={incoming}
+              onBack={() => undefined}
+              onOpenInEditor={() => undefined}
+            />
+          )}
         </div>
       ) : null}
       {showCode ? (

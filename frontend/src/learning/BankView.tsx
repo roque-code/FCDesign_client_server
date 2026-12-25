@@ -180,7 +180,7 @@ function ChallengeCard({
   )
 }
 
-export function BankView() {
+export function BankView({ subject = "fundamentos" }: { subject?: "fundamentos" | "objetos" }) {
   const t = useT()
   const [bank, setBank] = useState<LabBank | null>(null)
   const [concepts, setConcepts] = useState<LabConcept[]>([])
@@ -199,7 +199,7 @@ export function BankView() {
 
   useEffect(() => {
     let cancelled = false
-    void Promise.all([api.labBank(), api.labCatalog()]).then(
+    void Promise.all([api.labBank(subject), api.labCatalog(subject)]).then(
       ([result, catalog]) => {
         if (cancelled) return
         setBank(result)
@@ -212,7 +212,7 @@ export function BankView() {
     return () => {
       cancelled = true
     }
-  }, [reloadKey])
+  }, [reloadKey, subject])
 
   const active: LabBankShelf | null = bank == null ? null : shelf === "contest" ? bank.contest : bank
   const needle = query.trim().toLocaleLowerCase()
@@ -263,7 +263,7 @@ export function BankView() {
     setError("")
     setNotice("")
     try {
-      const result = await api.importLabCsv(await file.text())
+      const result = await api.importLabCsv(await file.text(), subject)
       setNotice(t("csvImported", { count: result.created }))
       setShelf("catalog")
       setConcept("")
@@ -285,7 +285,7 @@ export function BankView() {
     setError("")
     setNotice("")
     try {
-      const result = await api.exportLabCsv(tipo, shelf === "contest" ? "concurso" : "catalogo")
+      const result = await api.exportLabCsv(tipo, shelf === "contest" ? "concurso" : "catalogo", subject)
       const body = result.csv.charCodeAt(0) === 0xfeff ? result.csv : `\ufeff${result.csv}`
       saveCsv(body, result.filename)
       setNotice(t("csvExported", { count: result.count }))
@@ -333,9 +333,11 @@ export function BankView() {
             <button type="button" aria-current={shelf === "catalog" ? "page" : undefined} onClick={() => chooseShelf("catalog")}>
               {t("mainShelf")}
             </button>
-            <button type="button" aria-current={shelf === "contest" ? "page" : undefined} onClick={() => chooseShelf("contest")} disabled={!bank?.contest}>
-              {t("contestShelf")}
-            </button>
+            {subject === "fundamentos" ? (
+              <button type="button" aria-current={shelf === "contest" ? "page" : undefined} onClick={() => chooseShelf("contest")} disabled={!bank?.contest}>
+                {t("contestShelf")}
+              </button>
+            ) : null}
           </div>
           <label>
             {t("topic")}
@@ -429,6 +431,7 @@ export function BankView() {
             <ChallengeForm
               challengeId={editor === "new" ? null : editor}
               concepts={concepts}
+              subject={subject}
               onCancel={() => setEditor(null)}
               onSaved={() => {
                 setEditor(null)

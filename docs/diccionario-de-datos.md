@@ -1,6 +1,6 @@
 # Diccionario de datos
 
-Fecha de referencia: 2026-12-15. Sirve para armar consultas sobre la base del compose. La traducción y la ventana de escritorio no agregan columnas: el código generado no se guarda. Los mensajes viven en las tablas `chat_*`. Los exámenes viven en las tablas `exams_*`. Los diagramas entidad-relación de Bases de datos no tienen tabla: se guardan en el navegador. Los programas guardados de Lenguajes viven en `languages_languageprogram`. La calificación de ejercicios vive en `classroom_exercisefeedback` y las salidas en un ejercicio, en `classroom_exercisefocus`. Los niveles viven en `billing_plan` y `billing_subscription`. El cupo del día vive en `billing_dailyexecution`. El relato del modelo está en [modelo-de-datos.md](modelo-de-datos.md).
+Fecha de referencia: 2026-12-24. Sirve para armar consultas sobre la base del compose. La traducción y la ventana de escritorio no agregan columnas: el código generado no se guarda. Los mensajes viven en las tablas `chat_*`. Los exámenes viven en las tablas `exams_*`. Los diagramas entidad-relación de Bases de datos no tienen tabla: se guardan en el navegador. Los programas guardados de Lenguajes viven en `languages_languageprogram`. La calificación de ejercicios vive en `classroom_exercisefeedback` y las salidas en un ejercicio, en `classroom_exercisefocus`. Los niveles viven en `billing_plan` y `billing_subscription`. El cupo del día vive en `billing_dailyexecution`. El relato del modelo está en [modelo-de-datos.md](modelo-de-datos.md).
 
 La base se llama `traza` y, con los contenedores levantados, escucha en `127.0.0.1:5434`. El usuario de desarrollo es `traza`. No es la base del contenedor anterior `traza-pg` del puerto `5433`.
 
@@ -614,11 +614,12 @@ Catálogo de temas. La clave es el texto, no un número.
 | Campo | Tipo | Nulo | Descripción |
 | --- | --- | --- | --- |
 | `id` | `uuid` | NO | Clave |
-| `name` | `varchar(120)` | NO | Único en toda la tabla |
+| `name` | `varchar(120)` | NO | Único junto con `subject` |
 | `description` | `text` | NO | Texto. Vacío si no hay |
-| `position` | `integer` | NO | Orden. Único en toda la tabla |
+| `position` | `integer` | NO | Orden. Único junto con `subject` |
 | `is_published` | `boolean` | NO | Si los alumnos pueden verla |
 | `is_bank` | `boolean` | NO | Verdadero si es el banco, no una ruta que se recorre |
+| `subject` | `varchar(16)` | NO | `fundamentos` u `objetos` |
 | `owner_id` | `bigint` | SÍ | Docente. Nulo en el contenido de sistema |
 | `created_at` | `timestamptz` | NO | Alta |
 | `updated_at` | `timestamptz` | NO | Último cambio |

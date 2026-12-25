@@ -20,13 +20,16 @@ export function LearningLab({
   account,
   onAccount,
   onBack,
+  subject = "fundamentos",
 }: {
   account: Account
   onAccount: (account: Account) => void
   onBack: () => void
+  subject?: "fundamentos" | "objetos"
 }) {
   const t = useT()
   const access = accessOf(account)
+  const practice = subject === "fundamentos"
   const [mode, setMode] = useState<Mode>("path")
   const [challengeId, setChallengeId] = useState<string | null>(null)
   const [pathId, setPathId] = useState<string | null>(null)
@@ -50,15 +53,17 @@ export function LearningLab({
           >
             {t("route")}
           </button>
-          <button
-            className="top-action"
-            type="button"
-            aria-current={mode === "practice" ? "page" : undefined}
-            hidden={!access.features.lab_practice}
-            onClick={() => setMode("practice")}
-          >
-            {t("freePractice")}
-          </button>
+          {practice ? (
+            <button
+              className="top-action"
+              type="button"
+              aria-current={mode === "practice" ? "page" : undefined}
+              hidden={!access.features.lab_practice}
+              onClick={() => setMode("practice")}
+            >
+              {t("freePractice")}
+            </button>
+          ) : null}
           {account.role === "teacher" && access.features.lab_bank ? (
             <button
               className="top-action"
@@ -97,7 +102,7 @@ export function LearningLab({
           </button>
         </div>
       </header>
-      {mode === "practice" ? (
+      {practice && mode === "practice" ? (
         <PracticeLab key={reloadToken} account={account} onAccount={onAccount} />
       ) : null}
       {mode === "challenge" && challengeId ? (
@@ -107,6 +112,7 @@ export function LearningLab({
           pathId={pathId ?? undefined}
           account={account}
           onAccount={onAccount}
+          subject={subject}
           onStanding={(standing) => onAccount({ ...account, ...standing })}
           pasteBlocked={pasteBlockedFor(account)}
           onDone={() => {
@@ -115,12 +121,13 @@ export function LearningLab({
           }}
         />
       ) : null}
-      {mode === "roster" && account.role === "teacher" ? <TeacherRoster key={reloadToken} /> : null}
-      {mode === "routes" && account.role === "teacher" ? <TeacherPaths key={reloadToken} /> : null}
-      {mode === "bank" && account.role === "teacher" ? <BankView key={reloadToken} /> : null}
+      {mode === "roster" && account.role === "teacher" ? <TeacherRoster key={reloadToken} subject={subject} /> : null}
+      {mode === "routes" && account.role === "teacher" ? <TeacherPaths key={reloadToken} subject={subject} /> : null}
+      {mode === "bank" && account.role === "teacher" ? <BankView key={reloadToken} subject={subject} /> : null}
       {mode === "path" ? (
         <PathHome
           key={reloadToken}
+          subject={subject}
           initialPathId={pathId}
           onOpen={(id, selectedPath) => {
             setChallengeId(id)

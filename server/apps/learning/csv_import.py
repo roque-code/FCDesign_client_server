@@ -10,9 +10,10 @@ from django.db.models import Q
 
 from apps.learning.authoring import create_challenge
 from apps.learning.bank_data import BANK_NAME
-from apps.learning.catalog import CONCEPTS
+from apps.learning.catalog import CONCEPTS, OBJETOS_CONCEPTS
 from apps.learning.contest_data import CONTEST_BANK_NAME
 from apps.learning.models import Challenge
+from apps.learning.subjects import FUNDAMENTOS, OBJETOS, clean_lab_subject
 from config.errors import DomainError
 from language_core.block_adapter import adapt_workspace
 
@@ -47,13 +48,15 @@ _ALIASES = {
     "hint3": "pista3",
     "hint4": "pista4",
     "hint5": "pista5",
+    "diagram": "tipo_diagrama",
+    "diagram_type": "tipo_diagrama",
 }
 _COMMON = ["tipo", "titulo", "enunciado", "concepto", "dificultad", "puntos", "minutos"]
 _HINTS = ["pista1", "pista2", "pista3", "pista4", "pista5"]
 _SPECIFIC = {
     "clasificar": ["categorias", "frases"],
     "ordenar": ["instrucciones"],
-    "construir": ["pregunta", "respuestas"]
+    "construir": ["pregunta", "respuestas", "tipo_diagrama", "pseudocodigo"]
     + [name for index in range(1, 7) for name in (f"caso{index}_entradas", f"caso{index}_salida")],
     "predecir": ["pregunta", "respuestas", "pseudocodigo"],
 }
@@ -69,7 +72,9 @@ _NOTES = {
         "Los casos van del 1 al 6, sin huecos. "
         "En la salida, \\n es un salto de línea. "
         "El reto abre código, diagrama y bloques. "
-        "La salida esperada es el texto completo: cada Leer también escribe el dato."
+        "La salida esperada es el texto completo: cada Leer también escribe el dato. "
+        "En Programación orientada a objetos, tipo_diagrama vale casos o clases, "
+        "y pseudocodigo guarda el diagrama de la solución."
     ),
     "predecir": (
         "respuestas separa las opciones con |. "
@@ -93,13 +98,15 @@ def formats_payload() -> dict[str, object]:
     }
 
 
-def export_challenges(teacher, kind: str, shelf: str) -> dict[str, object]:
+def export_challenges(
+    teacher, kind: str, shelf: str, subject: str = FUNDAMENTOS
+) -> dict[str, object]:
     """CSV de un tipo, listo para que otro docente lo vuelva a cargar."""
     if kind not in _SPECIFIC:
         raise DomainError("El tipo de plantilla no existe.")
     if shelf not in {"catalogo", "concurso"}:
         raise DomainError("El banco no existe.")
-    challenges = _export_queryset(teacher, _TYPES[kind], shelf)
+    challenges = _export_queryset(teacher, _TYPES[kind], shelf, subject)
     if not challenges:
         raise DomainError("No hay retos de ese tipo para descargar.")
     columns = _columns(kind)
@@ -127,7 +134,8 @@ def template_csv(kind: str) -> str:
     return buffer.getvalue()
 
 
-def import_challenges(teacher, text: object) -> dict[str, object]:
+def import_challenges(teacher, text: object, subject: str = FUNDAMENTOS) -> dict[str, object]:
+    subject = clean_lab_subject(subject)
     if not isinstance(text, str) or not text.strip():
         raise DomainError("El archivo CSV está vacío.")
     if len(text.encode("utf-8")) > _MAX_BYTES:
@@ -139,7 +147,7 @@ def import_challenges(teacher, text: object) -> dict[str, object]:
     payloads: list[tuple[int, dict[str, object]]] = []
     for line, row in rows:
         try:
-            payloads.append((line, _payload(row)))
+            payloads.append((line, {**_payload(row, subject), "subject": subject}))
         except DomainError as exc:
             problems.append(f"Fila {line}: {exc.message}")
     if problems:
@@ -188,7 +196,7 @@ def _header(name: str | None) -> str:
     return _ALIASES.get(text, text)
 
 
-def _payload(row: dict[str, str]) -> dict[str, object]:
+def _payload(row: dict[str, str], subject: str = FUNDAMENTOS) -> dict[str, object]:
     kind = row.get("tipo", "").casefold()
     activity = _TYPES.get(kind)
     if activity is None:
@@ -212,8 +220,13 @@ def _payload(row: dict[str, str]) -> dict[str, object]:
     elif activity == "build":
         payload["question"] = row.get("pregunta", "")
         payload["accepted"] = _pieces(row.get("respuestas", ""), "Las respuestas")
-        payload["cases"] = _cases(row)
-        payload["tools"] = ["codigo", "diagrama", "bloques"]
+        payload["tools"] = ["diagrama"] if subject == OBJETOS else ["codigo", "diagrama", "bloques"]
+        if subject == OBJETOS:
+            payload["source"] = _unescape(row.get("pseudocodigo", "") or row.get("diagrama", ""))
+            payload["diagram"] = row.get("tipo_diagrama", "") or "casos"
+            payload["cases"] = []
+        else:
+            payload["cases"] = _cases(row)
     else:
         payload["question"] = row.get("pregunta", "")
         payload["accepted"] = _pieces(row.get("respuestas", ""), "Las respuestas")
@@ -226,7 +239,7 @@ def _concept(value: str) -> str:
     if not text:
         raise DomainError("Falta el concepto.")
     folded = text.casefold()
-    for key, name in CONCEPTS:
+    for key, name in (*CONCEPTS, *OBJETOS_CONCEPTS):
         if folded in {key.casefold(), name.casefold()}:
             return key
     raise DomainError("El concepto no existe.")
@@ -306,13 +319,20 @@ def _escape_cell(value: str) -> str:
     return value.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\\n").replace("\t", "\\t")
 
 
-def _export_queryset(teacher, activity: str, shelf: str) -> list[Challenge]:
+def _export_queryset(
+    teacher, activity: str, shelf: str, subject: str = FUNDAMENTOS
+) -> list[Challenge]:
+    subject = clean_lab_subject(subject)
     base = (
-        Challenge.objects.filter(is_published=True, activity_type=activity)
+        Challenge.objects.filter(
+            is_published=True, activity_type=activity, unit__path__subject=subject
+        )
         .select_related("unit__concept", "unit__path")
         .prefetch_related("hints", "test_cases")
     )
     if shelf == "concurso":
+        if subject != FUNDAMENTOS:
+            return []
         chosen = base.filter(
             unit__path__name=CONTEST_BANK_NAME,
             unit__path__is_bank=True,
@@ -348,7 +368,9 @@ def _export_row(challenge: Challenge, kind: str) -> dict[str, str]:
     if kind == "clasificar":
         categories = restrictions.get("categories")
         items = restrictions.get("items")
-        row["categorias"] = "|".join(str(item) for item in categories) if isinstance(categories, list) else ""
+        row["categorias"] = (
+            "|".join(str(item) for item in categories) if isinstance(categories, list) else ""
+        )
         phrases = []
         if isinstance(items, list):
             for item in items:
@@ -360,21 +382,35 @@ def _export_row(challenge: Challenge, kind: str) -> dict[str, str]:
         rows = [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
         by_id = {str(item.get("id")): str(item.get("text", "")) for item in rows}
         solution = restrictions.get("solution")
-        ordered = solution if isinstance(solution, list) and solution else [item.get("id") for item in rows]
+        ordered = (
+            solution
+            if isinstance(solution, list) and solution
+            else [item.get("id") for item in rows]
+        )
         row["instrucciones"] = "|".join(by_id.get(str(item_id), "") for item_id in ordered)
     elif kind == "construir":
         accepted = restrictions.get("accepted")
         row["pregunta"] = str(restrictions.get("question") or "")
-        row["respuestas"] = "|".join(str(item) for item in accepted) if isinstance(accepted, list) else ""
+        row["respuestas"] = (
+            "|".join(str(item) for item in accepted) if isinstance(accepted, list) else ""
+        )
         cases = sorted(challenge.test_cases.all(), key=lambda case: case.position)[:6]
         for index, case in enumerate(cases, start=1):
             inputs = case.inputs if isinstance(case.inputs, list) else []
             row[f"caso{index}_entradas"] = "|".join(str(item) for item in inputs)
             row[f"caso{index}_salida"] = _escape_cell(case.expected_output)
+        source = restrictions.get("source")
+        diagram = restrictions.get("diagram")
+        if diagram in ("usecase", "class"):
+            row["tipo_diagrama"] = "clases" if diagram == "class" else "casos"
+            if isinstance(source, str) and source:
+                row["pseudocodigo"] = _escape_cell(source)
     else:
         accepted = restrictions.get("accepted")
         row["pregunta"] = str(restrictions.get("question") or "")
-        row["respuestas"] = "|".join(str(item) for item in accepted) if isinstance(accepted, list) else ""
+        row["respuestas"] = (
+            "|".join(str(item) for item in accepted) if isinstance(accepted, list) else ""
+        )
         source = restrictions.get("source")
         if not isinstance(source, str) or not source:
             starter = restrictions.get("starter")

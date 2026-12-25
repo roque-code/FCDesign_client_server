@@ -197,7 +197,7 @@ function ChallengeSchedule({
   )
 }
 
-export function TeacherPaths() {
+export function TeacherPaths({ subject = "fundamentos" }: { subject?: "fundamentos" | "objetos" }) {
   const t = useT()
   const [paths, setPaths] = useState<LabAuthoredSummary[] | null>(null)
   const [catalog, setCatalog] = useState<LabCatalogChallenge[]>([])
@@ -221,13 +221,13 @@ export function TeacherPaths() {
   const [savedNote, setSavedNote] = useState("")
 
   async function reload() {
-    const result = await api.authoredPaths()
+    const result = await api.authoredPaths(subject)
     setPaths(result.results)
   }
 
   useEffect(() => {
     let cancelled = false
-    void api.authoredPaths().then(
+    void api.authoredPaths(subject).then(
       (result) => {
         if (!cancelled) setPaths(result.results)
       },
@@ -238,7 +238,7 @@ export function TeacherPaths() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [subject])
 
   function show(path: LabAuthoredPath, groups: CommunitySummary[]) {
     setCurrent(path)
@@ -261,13 +261,16 @@ export function TeacherPaths() {
       const [path, groups, available] = await Promise.all([
         api.labAuthored(id),
         api.communities(),
-        api.labCatalog(),
+        api.labCatalog(subject),
       ])
       const details = await Promise.all(groups.results.map((group) => api.community(group.id)))
       setCatalog(available.results)
       setConcepts(available.concepts)
       setCommunityPeople(Object.fromEntries(details.map((item) => [item.id, item.students])))
-      show(path, groups.results)
+      show(
+        path,
+        groups.results.filter((group) => group.subject === subject),
+      )
     } catch (caught) {
       setError(messageOf(caught, t("pathSaveError")))
     } finally {
@@ -280,7 +283,7 @@ export function TeacherPaths() {
     setBusy(true)
     setError("")
     try {
-      const created = await api.createLabPath(name.trim(), description.trim())
+      const created = await api.createLabPath(name.trim(), description.trim(), subject)
       setName("")
       setDescription("")
       await reload()
@@ -347,7 +350,7 @@ export function TeacherPaths() {
     setBusy(true)
     setError("")
     try {
-      const available = await api.labCatalog()
+      const available = await api.labCatalog(subject)
       setCatalog(available.results)
       setConcepts(available.concepts)
       const rows = current.challenges.map((item) => ({ id: item.id, entry_id: item.entry_id }))
@@ -554,6 +557,7 @@ export function TeacherPaths() {
                 <ChallengeForm
                   challengeId={editor === "new" ? null : editor}
                   concepts={concepts}
+                  subject={subject}
                   onCancel={() => setEditor(null)}
                   onSaved={(draft) => void placeChallenge(draft)}
                 />

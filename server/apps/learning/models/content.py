@@ -10,12 +10,17 @@ from django.db.models import Q
 
 
 class LearningPath(models.Model):
+    FUNDAMENTOS = "fundamentos"
+    OBJETOS = "objetos"
+    SUBJECTS = (FUNDAMENTOS, OBJETOS)
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True)
     position = models.PositiveIntegerField()
     is_published = models.BooleanField(default=False)
     is_bank = models.BooleanField(default=False)
+    subject = models.CharField(max_length=16, default=FUNDAMENTOS)
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -29,8 +34,16 @@ class LearningPath(models.Model):
     class Meta:
         ordering = ["position"]
         constraints = [
-            models.UniqueConstraint(fields=["name"], name="uniq_learning_path_name"),
-            models.UniqueConstraint(fields=["position"], name="uniq_learning_path_position"),
+            models.UniqueConstraint(
+                fields=["subject", "name"], name="uniq_learning_path_subject_name"
+            ),
+            models.UniqueConstraint(
+                fields=["subject", "position"], name="uniq_learning_path_subject_position"
+            ),
+            models.CheckConstraint(
+                condition=Q(subject__in=["fundamentos", "objetos"]),
+                name="learning_path_subject",
+            ),
         ]
 
     def __str__(self) -> str:

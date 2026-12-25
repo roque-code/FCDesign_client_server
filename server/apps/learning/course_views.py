@@ -27,11 +27,12 @@ from apps.learning.roster import (
     reopen_focus_attempt,
     roster_payload,
 )
+from apps.learning.subjects import request_lab_subject
 
 
 class RosterView(APIView):
     def get(self, request: Request) -> Response:
-        return Response(roster_payload(current_user(request)))
+        return Response(roster_payload(current_user(request), request_lab_subject(request)))
 
 
 class RosterProgressView(APIView):
@@ -51,7 +52,9 @@ class RosterProgressView(APIView):
 
 class MemberProgressView(APIView):
     def get(self, request: Request, user_id: int) -> Response:
-        return Response(member_progress(current_user(request), user_id))
+        return Response(
+            member_progress(current_user(request), user_id, request_lab_subject(request))
+        )
 
 
 class MemberWorkView(APIView):
@@ -95,12 +98,12 @@ class MemberTimeView(APIView):
 
 class PathView(APIView):
     def get(self, request: Request) -> Response:
-        return Response(path_payload(current_user(request)))
+        return Response(path_payload(current_user(request), subject=request_lab_subject(request)))
 
 
 class PathsView(APIView):
     def get(self, request: Request) -> Response:
-        return Response(paths_payload(current_user(request)))
+        return Response(paths_payload(current_user(request), request_lab_subject(request)))
 
 
 class ChallengeDetailView(APIView):

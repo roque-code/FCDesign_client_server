@@ -28,6 +28,18 @@ from apps.classroom.focus import (
 from apps.classroom.models import Membership
 from apps.classroom.services import focus_rules
 from apps.language.services import diagnostic_payload, profile_for_user
+from apps.learning.classdiagram import (
+    diagram_issues as class_issues,
+)
+from apps.learning.classdiagram import (
+    diagrams_match as class_match,
+)
+from apps.learning.classdiagram import (
+    dump_diagram as dump_class,
+)
+from apps.learning.classdiagram import (
+    parse_diagram as parse_class,
+)
 from apps.learning.models import (
     Challenge,
     ChallengeAttempt,
@@ -49,6 +61,8 @@ from apps.learning.rubric import (
     stage_required,
 )
 from apps.learning.services import load_workspace
+from apps.learning.subjects import FUNDAMENTOS, clean_lab_subject, is_usecase_subject
+from apps.learning.usecase import diagram_issues, diagrams_match, dump_diagram, parse_diagram
 from config.errors import DomainError
 from language_core.ast_nodes import dump
 from language_core.block_adapter import adapt_workspace
@@ -67,8 +81,10 @@ def _path_scope(path: LearningPath) -> Q:
     return Q(path=path) | Q(path__isnull=True, challenge__unit__path=path)
 
 
-def path_payload(user, path: LearningPath | None = None) -> dict[str, object]:
-    chosen = path or _path()
+def path_payload(
+    user, path: LearningPath | None = None, subject: str = FUNDAMENTOS
+) -> dict[str, object]:
+    chosen = path or _path(subject)
     if path is not None and not can_see_path(user, chosen):
         raise DomainError("No se encontró la ruta.", code="not_found", status_code=404)
     placements = _placements(chosen, user)
@@ -140,8 +156,8 @@ def path_payload(user, path: LearningPath | None = None) -> dict[str, object]:
     }
 
 
-def paths_payload(user) -> dict[str, object]:
-    return {"results": [path_payload(user, path) for path in visible_paths(user)]}
+def paths_payload(user, subject: str | None = None) -> dict[str, object]:
+    return {"results": [path_payload(user, path) for path in visible_paths(user, subject)]}
 
 
 def can_see_path(user, path: LearningPath) -> bool:
@@ -159,17 +175,15 @@ def can_see_path(user, path: LearningPath) -> bool:
     ).exists()
 
 
-def visible_paths(user) -> list[LearningPath]:
+def visible_paths(user, subject: str | None = None) -> list[LearningPath]:
     communities = Membership.objects.filter(user=user).values("community_id")
     query = Q(owner__isnull=True, is_published=True) | Q(owner=user)
     query |= Q(is_published=True, assignments__student=user)
     query |= Q(is_published=True, assignments__community_id__in=communities)
-    return list(
-        LearningPath.objects.filter(query)
-        .exclude(is_bank=True)
-        .distinct()
-        .order_by("position", "name")
-    )
+    paths = LearningPath.objects.filter(query).exclude(is_bank=True)
+    if subject is not None:
+        paths = paths.filter(subject=clean_lab_subject(subject))
+    return list(paths.distinct().order_by("position", "name"))
 
 
 def _challenge_scores(attempts) -> dict[object, int]:
@@ -187,10 +201,14 @@ def _challenge_scores(attempts) -> dict[object, int]:
             open_scores.setdefault(key, attempt.score)
         elif attempt.status == ChallengeAttempt.COMPLETED:
             previous = completed_scores.get(key)
-            completed_scores[key] = attempt.score if previous is None else max(previous, attempt.score)
+            completed_scores[key] = (
+                attempt.score if previous is None else max(previous, attempt.score)
+            )
         elif attempt.status == ChallengeAttempt.ABANDONED:
             previous = abandoned_scores.get(key)
-            abandoned_scores[key] = attempt.score if previous is None else max(previous, attempt.score)
+            abandoned_scores[key] = (
+                attempt.score if previous is None else max(previous, attempt.score)
+            )
     scores: dict[object, int] = {}
     for key in set(open_scores) | set(completed_scores) | set(abandoned_scores):
         if key in open_scores:
@@ -353,6 +371,10 @@ def check_attempt(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
     # Código/diagrama: califica el texto directo. No exige pasarlo a Blockly
     # (algoritmos grandes con arreglos superan el tope de bloques del lienzo).
     if tool in ("codigo", "diagrama") and isinstance(source, str) and source.strip():
+        if tool == "diagrama" and _diagram_kind(attempt.challenge) == "usecase":
+            return _check_usecase_attempt(attempt, source)
+        if tool == "diagrama" and _diagram_kind(attempt.challenge) == "class":
+            return _check_class_attempt(attempt, source)
         return _check_source_attempt(user, attempt, source, tool)
     workspace = load_workspace(data)
     concept = attempt.challenge.unit.concept.name
@@ -427,7 +449,9 @@ def check_attempt(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
     return _bundle(attempt, passed=passed, cases=cases, diagnostics=diagnostics)
 
 
-def _check_source_attempt(user, attempt: ChallengeAttempt, source: str, tool: str) -> dict[str, object]:
+def _check_source_attempt(
+    user, attempt: ChallengeAttempt, source: str, tool: str
+) -> dict[str, object]:
     """Comprueba pseudocódigo o diagrama sin exigir un lienzo de Blockly."""
     if len(source.encode("utf-8")) > 256 * 1024:
         raise DomainError("El código es demasiado grande.")
@@ -453,9 +477,11 @@ def _check_source_attempt(user, attempt: ChallengeAttempt, source: str, tool: st
             blockly_json=kept,
             ast_dump="" if compiled.program is None else dump(compiled.program),
             pseudocode=source,
-            bindings=list(prior.bindings)
-            if prior is not None and isinstance(prior.bindings, list) and kept
-            else [],
+            bindings=(
+                list(prior.bindings)
+                if prior is not None and isinstance(prior.bindings, list) and kept
+                else []
+            ),
         )
         missing = _missing_blocks(kept, _required(attempt.challenge)) if kept else []
     errors = [item for item in compiled.diagnostics if item.severity == "error"]
@@ -512,7 +538,9 @@ def save_language_draft(user, attempt_id, data: dict[str, Any]) -> dict[str, obj
     if attempt.challenge.activity_type != Challenge.BUILD:
         raise DomainError("Este reto no se guarda así.")
     if _next(attempt) not in ("construir", "comprobar", "lenguaje", "explicar"):
-        raise DomainError("Todavía no puedes guardar el programa.", code="conflict", status_code=409)
+        raise DomainError(
+            "Todavía no puedes guardar el programa.", code="conflict", status_code=409
+        )
     language = data.get("language")
     source = data.get("source")
     if not isinstance(language, str) or language not in _LANGUAGES:
@@ -706,9 +734,7 @@ def _award_points(user, attempt: ChallengeAttempt) -> None:
     profile.save(update_fields=["points", "updated_at"])
 
 
-def _existing_attempt(
-    user, challenge: Challenge, path: LearningPath
-) -> ChallengeAttempt | None:
+def _existing_attempt(user, challenge: Challenge, path: LearningPath) -> ChallengeAttempt | None:
     rows = (
         ChallengeAttempt.objects.filter(user=user, challenge=challenge)
         .filter(_path_scope(path))
@@ -838,11 +864,145 @@ def _restore_missing_build_from_prior(attempt: ChallengeAttempt) -> None:
         return
 
 
-def _path() -> LearningPath:
-    path = LearningPath.objects.filter(name="Fundamentos", is_published=True).first()
+def _path(subject: str = FUNDAMENTOS) -> LearningPath:
+    subject = clean_lab_subject(subject)
+    name = "Fundamentos" if subject == FUNDAMENTOS else "Programación orientada a objetos"
+    path = LearningPath.objects.filter(name=name, is_published=True, subject=subject).first()
     if path is None:
         raise DomainError("La ruta todavía no está publicada.", code="not_found", status_code=404)
     return path
+
+
+def _diagram_kind(challenge: Challenge) -> str:
+    restrictions = _restrictions(challenge)
+    diagram = restrictions.get("diagram")
+    if diagram in ("usecase", "class"):
+        return str(diagram)
+    if is_usecase_subject(challenge.unit.path.subject):
+        return "usecase"
+    return ""
+
+
+def _usecase_challenge(challenge: Challenge) -> bool:
+    return _diagram_kind(challenge) == "usecase"
+
+
+def _check_usecase_attempt(attempt: ChallengeAttempt, source: str) -> dict[str, object]:
+    concept = attempt.challenge.unit.concept.name
+    try:
+        diagram = parse_diagram(source)
+    except DomainError as exc:
+        _remember(attempt, "comprobar", {"passed": False, "tool": "diagrama"})
+        _record_progress(attempt)
+        return _bundle(
+            attempt,
+            passed=False,
+            diagnostics=[
+                {
+                    "severity": "error",
+                    "code": "L0102",
+                    "message": f"{concept}: {exc.message}",
+                    "line": 1,
+                    "column": 1,
+                    "suggestion": None,
+                }
+            ],
+        )
+    issues = diagram_issues(diagram)
+    expected_raw = _restrictions(attempt.challenge).get("source")
+    passed = not issues
+    if passed and isinstance(expected_raw, str) and expected_raw.strip():
+        try:
+            expected = parse_diagram(expected_raw)
+        except DomainError:
+            expected = None
+        if expected is not None and not diagrams_match(diagram, expected):
+            passed = False
+            issues.append(
+                "El diagrama no coincide con los actores, casos de uso y relaciones pedidos."
+            )
+    text = dump_diagram(diagram)
+    WorkspaceSnapshot.objects.create(
+        attempt=attempt,
+        schema_version=1,
+        blockly_json={},
+        ast_dump="",
+        pseudocode=text,
+        bindings=[],
+    )
+    _remember(attempt, "comprobar", {"passed": passed, "outputs": [], "tool": "diagrama"})
+    diagnostics = [
+        {
+            "severity": "error",
+            "code": "L0102",
+            "message": f"{concept}: {issue}",
+            "line": 1,
+            "column": 1,
+            "suggestion": None,
+        }
+        for issue in issues
+    ]
+    _record_progress(attempt)
+    return _bundle(attempt, passed=passed, cases=[], diagnostics=diagnostics)
+
+
+def _check_class_attempt(attempt: ChallengeAttempt, source: str) -> dict[str, object]:
+    concept = attempt.challenge.unit.concept.name
+    try:
+        diagram = parse_class(source)
+    except DomainError as exc:
+        _remember(attempt, "comprobar", {"passed": False, "tool": "diagrama"})
+        _record_progress(attempt)
+        return _bundle(
+            attempt,
+            passed=False,
+            diagnostics=[
+                {
+                    "severity": "error",
+                    "code": "L0102",
+                    "message": f"{concept}: {exc.message}",
+                    "line": 1,
+                    "column": 1,
+                    "suggestion": None,
+                }
+            ],
+        )
+    issues = class_issues(diagram)
+    expected_raw = _restrictions(attempt.challenge).get("source")
+    passed = not issues
+    if passed and isinstance(expected_raw, str) and expected_raw.strip():
+        try:
+            expected = parse_class(expected_raw)
+        except DomainError:
+            expected = None
+        if expected is not None and not class_match(diagram, expected):
+            passed = False
+            issues.append(
+                "El diagrama no coincide con las clases, los miembros y las relaciones pedidos."
+            )
+    text = dump_class(diagram)
+    WorkspaceSnapshot.objects.create(
+        attempt=attempt,
+        schema_version=1,
+        blockly_json={},
+        ast_dump="",
+        pseudocode=text,
+        bindings=[],
+    )
+    diagnostics = [
+        {
+            "severity": "error",
+            "code": "L0102",
+            "message": f"{concept}: {issue}",
+            "line": 1,
+            "column": 1,
+            "suggestion": None,
+        }
+        for issue in issues
+    ]
+    _remember(attempt, "comprobar", {"passed": passed, "outputs": [], "tool": "diagrama"})
+    _record_progress(attempt)
+    return _bundle(attempt, passed=passed, cases=[], diagnostics=diagnostics)
 
 
 def _placements(path: LearningPath, user=None) -> list[tuple[Challenge, PathEntry | None]]:
@@ -923,9 +1083,7 @@ def _span(entry: PathEntry, now) -> str:
 
 
 def _path_entry(path: LearningPath, challenge: Challenge) -> PathEntry | None:
-    copies = list(
-        PathEntry.objects.filter(path=path, challenge=challenge).order_by("position")
-    )
+    copies = list(PathEntry.objects.filter(path=path, challenge=challenge).order_by("position"))
     if not copies:
         return None
     now = timezone.now()
@@ -1009,13 +1167,17 @@ def _ensure_unlocked(user, challenge: Challenge, path: LearningPath | None = Non
     ):
         return
     placements = _placements(chosen, user)
-    index = next((i for i, (item, _entry) in enumerate(placements) if item.id == challenge.id), None)
+    index = next(
+        (i for i, (item, _entry) in enumerate(placements) if item.id == challenge.id), None
+    )
     if index is None:
         raise DomainError("No se encontró el reto.", code="not_found", status_code=404)
     copies = [
         entry
         for item, entry in placements
-        if entry is not None and item.id == challenge.id and (entry.opens_at is not None or entry.closes_at is not None)
+        if entry is not None
+        and item.id == challenge.id
+        and (entry.opens_at is not None or entry.closes_at is not None)
     ]
     if copies:
         return
@@ -1140,6 +1302,7 @@ def _public_challenge(challenge: Challenge) -> dict[str, object]:
         task = {
             "question": restrictions.get("question") or "",
             "tools": tools if isinstance(tools, list) and tools else ["bloques"],
+            "diagram": _diagram_kind(challenge),
             "cases": [
                 {
                     "name": case.name,
@@ -1341,7 +1504,10 @@ def _build_snapshot(attempt: ChallengeAttempt) -> dict[str, object] | None:
     # Si el último borrador quedó en plantilla vacía pero hay código en la foto, úsalo.
     if _blank_pseudocode(source):
         tool = "bloques" if snap.blockly_json else tool
-    payload: dict[str, object] = {"tool": tool, "source": source if not _blank_pseudocode(source) else ""}
+    payload: dict[str, object] = {
+        "tool": tool,
+        "source": source if not _blank_pseudocode(source) else "",
+    }
     if tool == "bloques" or (not payload["source"] and snap.blockly_json):
         payload["blocks"] = snap.blockly_json
         if tool != "bloques" and not payload["source"]:
@@ -1360,7 +1526,9 @@ def save_build(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
     if attempt.challenge.activity_type != Challenge.BUILD:
         raise DomainError("Este reto no se guarda así.")
     if _next(attempt) not in ("construir", "comprobar", "lenguaje", "explicar"):
-        raise DomainError("Todavía no puedes guardar el programa.", code="conflict", status_code=409)
+        raise DomainError(
+            "Todavía no puedes guardar el programa.", code="conflict", status_code=409
+        )
     tool = _chosen_tool(data) or "codigo"
     source = data.get("source")
     raw = data.get("workspace")
@@ -1379,6 +1547,26 @@ def save_build(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
             raise DomainError("Falta el código.")
         if len(source.encode("utf-8")) > 256 * 1024:
             raise DomainError("El código es demasiado grande.")
+        if tool == "diagrama" and _diagram_kind(attempt.challenge) in ("usecase", "class"):
+            if _diagram_kind(attempt.challenge) == "class":
+                diagram = parse_class(source)
+                text = dump_class(diagram)
+            else:
+                diagram = parse_diagram(source)
+                text = dump_diagram(diagram)
+            workspace = {}
+            tree = ""
+            bindings = []
+            WorkspaceSnapshot.objects.create(
+                attempt=attempt,
+                schema_version=1,
+                blockly_json=workspace,
+                ast_dump=tree,
+                pseudocode=text,
+                bindings=bindings,
+            )
+            _remember(attempt, "borrador", {"tool": tool})
+            return _bundle(attempt)
         text = source
         tree = ""
         bindings = []
@@ -1909,9 +2097,9 @@ def _weights(attempt: ChallengeAttempt) -> dict[str, int]:
     entry = None
     if attempt.path_id:
         copies = list(
-            PathEntry.objects.filter(path_id=attempt.path_id, challenge_id=attempt.challenge_id).order_by(
-                "position"
-            )
+            PathEntry.objects.filter(
+                path_id=attempt.path_id, challenge_id=attempt.challenge_id
+            ).order_by("position")
         )
         open_copies = [item for item in copies if _span(item, timezone.now()) == "open"]
         entry = open_copies[-1] if open_copies else (copies[-1] if copies else None)
