@@ -38,22 +38,24 @@ def test_el_banco_tiene_doscientos_retos_de_los_cuatro_tipos():
 
 
 def test_el_banco_queda_publicado_y_fuera_de_la_ruta_del_alumno():
-    stored = Challenge.objects.filter(unit__path__name=BANK_NAME, is_published=True)
+    stored = Challenge.objects.filter(
+        unit__path__name=BANK_NAME, unit__path__subject="fundamentos", is_published=True
+    )
     assert stored.count() == 200
     path = stored.first().unit.path
     assert path.is_bank is True
     assert path.owner_id is None
     assert path.is_published is True
     route_ids = list(
-        PathEntry.objects.filter(path__name=ROUTE_NAME)
+        PathEntry.objects.filter(path__name=ROUTE_NAME, path__subject="fundamentos")
         .order_by("position")
         .values_list("challenge_id", flat=True)
     )
-    ordered = list(
-        stored.order_by("unit__position", "position").values_list("id", flat=True)
-    )
+    ordered = list(stored.order_by("unit__position", "position").values_list("id", flat=True))
     assert route_ids == ordered
-    route = PathEntry.objects.filter(path__name=ROUTE_NAME).first().path
+    route = (
+        PathEntry.objects.filter(path__name=ROUTE_NAME, path__subject="fundamentos").first().path
+    )
     assert route.is_bank is False
     assert route.is_published is True
     assert route.owner_id is None
@@ -111,11 +113,15 @@ def test_el_docente_crea_edita_y_da_de_baja_un_reto_del_banco():
     student = APIClient()
     register(student, email="banco-baja-alumno@ejemplo.test", display_name="Alumno Baja")
     teacher = APIClient()
-    register(teacher, email="banco-baja-profe@ejemplo.test", display_name="Profe Baja", role="teacher")
+    register(
+        teacher, email="banco-baja-profe@ejemplo.test", display_name="Profe Baja", role="teacher"
+    )
     other = APIClient()
     register(other, email="banco-baja-otro@ejemplo.test", display_name="Otro Baja", role="teacher")
 
-    created = teacher.post("/api/v1/learning/authored/challenges/", _classify("Señales propias"), format="json")
+    created = teacher.post(
+        "/api/v1/learning/authored/challenges/", _classify("Señales propias"), format="json"
+    )
     assert created.status_code == 201, created.content
     own_id = created.json()["id"]
     cards = [
@@ -136,7 +142,9 @@ def test_el_docente_crea_edita_y_da_de_baja_un_reto_del_banco():
     assert student.delete(f"/api/v1/learning/authored/challenges/{own_id}/").status_code == 403
 
     shared = Challenge.objects.select_related("unit__path").get(
-        title="Nombre, tipo y valor", unit__path__name=BANK_NAME
+        title="Nombre, tipo y valor",
+        unit__path__name=BANK_NAME,
+        unit__path__subject="fundamentos",
     )
     draft = teacher.get(f"/api/v1/learning/authored/challenges/{shared.id}/").json()
     edited = teacher.patch(
@@ -158,7 +166,9 @@ def test_el_docente_crea_edita_y_da_de_baja_un_reto_del_banco():
     shared.refresh_from_db()
     assert shared.unit.path.name == BANK_NAME
     assert shared.prompt.endswith("Revisa el nombre.")
-    ordered = Challenge.objects.filter(activity_type="order", unit__path__name=BANK_NAME).first()
+    ordered = Challenge.objects.filter(
+        activity_type="order", unit__path__name=BANK_NAME, unit__path__subject="fundamentos"
+    ).first()
     assert ordered is not None
     solution = ordered.restrictions["solution"]
     by_id = {item["id"]: item["text"] for item in ordered.restrictions["items"]}
@@ -167,18 +177,24 @@ def test_el_docente_crea_edita_y_da_de_baja_un_reto_del_banco():
 
     fundamentos = (
         Challenge.objects.filter(is_published=True, unit__path__owner__isnull=True)
-        .exclude(unit__path__name=BANK_NAME)
+        .exclude(unit__path__name=BANK_NAME, unit__path__subject="fundamentos")
         .first()
     )
     assert fundamentos is not None
-    assert teacher.delete(f"/api/v1/learning/authored/challenges/{fundamentos.id}/").status_code == 404
+    assert (
+        teacher.delete(f"/api/v1/learning/authored/challenges/{fundamentos.id}/").status_code == 404
+    )
 
-    plain = Challenge.objects.filter(unit__path__name=BANK_NAME, title="Máximo de dos").get()
+    plain = Challenge.objects.filter(
+        unit__path__name=BANK_NAME, unit__path__subject="fundamentos", title="Máximo de dos"
+    ).get()
     assert teacher.delete(f"/api/v1/learning/authored/challenges/{plain.id}/").status_code == 204
     assert not Challenge.objects.filter(pk=plain.id).exists()
     assert not PathEntry.objects.filter(challenge_id=plain.id).exists()
 
-    used = Challenge.objects.filter(unit__path__name=BANK_NAME, is_published=True).first()
+    used = Challenge.objects.filter(
+        unit__path__name=BANK_NAME, unit__path__subject="fundamentos", is_published=True
+    ).first()
     assert used is not None
     user = get_user_model().objects.get(email="banco-baja-profe@ejemplo.test")
     ChallengeAttempt.objects.create(challenge=used, user=user, status="completed", score=80)

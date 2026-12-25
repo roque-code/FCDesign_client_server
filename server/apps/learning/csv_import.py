@@ -13,6 +13,7 @@ from apps.learning.bank_data import BANK_NAME
 from apps.learning.catalog import CONCEPTS, OBJETOS_CONCEPTS
 from apps.learning.contest_data import CONTEST_BANK_NAME
 from apps.learning.models import Challenge
+from apps.learning.objetos_contest import CONTEST_BANK_NAME as OBJETOS_CONTEST_BANK_NAME
 from apps.learning.subjects import FUNDAMENTOS, OBJETOS, clean_lab_subject
 from config.errors import DomainError
 from language_core.block_adapter import adapt_workspace
@@ -85,8 +86,9 @@ _NOTES = {
         "En Programación orientada a objetos, tipo_diagrama vale casos o clases, "
         "y pseudocodigo guarda el diagrama de la solución. "
         "herramientas vale diagrama, codigo o diagrama+codigo. "
-        "Si hay codigo, lenguaje es python, javascript, typescript, java, c, cpp o csharp, "
-        "y los casos califican ese código."
+        "Si hay codigo, lenguaje es python, javascript, typescript, java, c, cpp o csharp. "
+        "Si lenguaje queda vacío, el alumno elige cualquiera de esos. "
+        "Los casos califican ese código."
     ),
     "predecir": (
         "respuestas separa las opciones con |. "
@@ -371,10 +373,9 @@ def _export_queryset(
         .prefetch_related("hints", "test_cases")
     )
     if shelf == "concurso":
-        if subject != FUNDAMENTOS:
-            return []
+        contest_name = CONTEST_BANK_NAME if subject == FUNDAMENTOS else OBJETOS_CONTEST_BANK_NAME
         chosen = base.filter(
-            unit__path__name=CONTEST_BANK_NAME,
+            unit__path__name=contest_name,
             unit__path__is_bank=True,
             unit__path__owner__isnull=True,
         )

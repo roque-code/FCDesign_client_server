@@ -95,7 +95,7 @@ export function ChallengeForm({
   const [gradeCases, setGradeCases] = useState(true)
   const objetos = subject === "objetos"
   const [diagram, setDiagram] = useState<"usecase" | "class">("usecase")
-  const [language, setLanguage] = useState<ForeignLanguage>("java")
+  const [language, setLanguage] = useState<ForeignLanguage | "">("java")
   const [tools, setTools] = useState<string[]>(objetos ? ["diagrama"] : ["codigo", "diagrama", "bloques"])
   const [source, setSource] = useState("")
   const [sourceCaret, setSourceCaret] = useState<number | null>(null)
@@ -156,6 +156,8 @@ export function ChallengeForm({
         setDiagram(draft.diagram === "class" ? "class" : "usecase")
         if (draft.language && (FOREIGN_LANGUAGES as readonly string[]).includes(draft.language)) {
           setLanguage(draft.language as ForeignLanguage)
+        } else if (draft.tools.includes("codigo")) {
+          setLanguage("")
         }
         setSource(draft.source)
         setLimitBlocks(draft.allowed_blocks.length > 0)
@@ -627,8 +629,9 @@ export function ChallengeForm({
                     {t("codeLanguage")}
                     <select
                       value={language}
-                      onChange={(event) => setLanguage(event.target.value as ForeignLanguage)}
+                      onChange={(event) => setLanguage(event.target.value as ForeignLanguage | "")}
                     >
+                      <option value="">{t("anyLanguage")}</option>
                       {FOREIGN_LANGUAGES.map((item) => (
                         <option key={item} value={item}>
                           {LANGUAGE_LABELS[item]}

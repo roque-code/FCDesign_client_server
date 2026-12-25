@@ -457,6 +457,21 @@ export function ChallengePlay({
           const language = locked as ForeignLanguage
           setLangId(language)
           setCode((current) => (current.trim() && !/^Algoritmo\b/i.test(current.trim()) ? current : LANGUAGE_STARTERS[language]))
+        } else if (
+          subject === "objetos" &&
+          (result.challenge.task.tools ?? []).includes("codigo")
+        ) {
+          const fromDraft = result.attempt.draft?.language?.language
+          const fromGraded = result.attempt.language?.language
+          const picked = (
+            fromDraft && (FOREIGN_LANGUAGES as readonly string[]).includes(fromDraft)
+              ? fromDraft
+              : fromGraded && (FOREIGN_LANGUAGES as readonly string[]).includes(fromGraded)
+                ? fromGraded
+                : "python"
+          ) as ForeignLanguage
+          setLangId(picked)
+          setCode((current) => (current.trim() && !/^Algoritmo\b/i.test(current.trim()) ? current : LANGUAGE_STARTERS[picked]))
         }
         const items = result.challenge.task.items ?? []
         if (result.challenge.activity_type === "order") setOrder(items.map((item) => item.id))
@@ -519,7 +534,7 @@ export function ChallengePlay({
     return () => {
       cancelled = true
     }
-  }, [challengeId, pathId, locale])
+  }, [challengeId, pathId, locale, subject])
 
   useEffect(() => {
     if (session?.challenge.activity_type !== "build") return
@@ -646,10 +661,13 @@ export function ChallengePlay({
       const available = current.challenge.task.tools?.length ? current.challenge.task.tools : ["bloques"]
       const tool = (modeRef.current && available.includes(modeRef.current) ? modeRef.current : available[0]) ?? "codigo"
       const source = tool === "diagrama" ? diagramRef.current : codeRef.current
+      const oopCodeSave = tool === "codigo" && available.includes("codigo") && !available.includes("bloques")
       const body =
         tool === "bloques"
           ? { tool, workspace: workspaceRef.current ?? {} }
-          : { tool, source, workspace: workspaceRef.current ?? {} }
+          : oopCodeSave
+            ? { tool, source, workspace: workspaceRef.current ?? {}, language: langIdRef.current }
+            : { tool, source, workspace: workspaceRef.current ?? {} }
       const canBuild =
         tool === "bloques" ? Boolean(workspaceRef.current) : source.trim() !== ""
       // En salida forzada no reenviar la plantilla vacía si el alumno no tocó construir.
@@ -752,11 +770,12 @@ export function ChallengePlay({
   const tools = buildTools
   const specCases = challenge.task.cases ?? []
   const buildMode = mode && tools.includes(mode) ? mode : (tools[0] ?? "bloques")
-  const oopCode = Boolean(challenge.task.language) && tools.includes("codigo")
+  const oopCode = subject === "objetos" && tools.includes("codigo")
+  const languageLocked = Boolean(
+    challenge.task.language && (FOREIGN_LANGUAGES as readonly string[]).includes(challenge.task.language),
+  )
   const lockedLanguage = (
-    challenge.task.language && (FOREIGN_LANGUAGES as readonly string[]).includes(challenge.task.language)
-      ? challenge.task.language
-      : langId
+    languageLocked ? challenge.task.language : langId
   ) as ForeignLanguage
 
   function move(index: number, delta: number) {
@@ -1721,7 +1740,32 @@ export function ChallengePlay({
                 <div className="stage-canvas is-build" hidden={buildMode !== "codigo"}>
                   {oopCode ? (
                     <>
-                      <p className="note">{LANGUAGE_LABELS[lockedLanguage]}</p>
+                      {languageLocked ? (
+                        <p className="note">{LANGUAGE_LABELS[lockedLanguage]}</p>
+                      ) : (
+                        <label className="language-pick">
+                          <span className="visually-hidden">{t("foreignTitle")}</span>
+                          <select
+                            value={lockedLanguage}
+                            onChange={(event) => {
+                              const next = event.target.value as ForeignLanguage
+                              flushSave()
+                              setLangDrafts((current) => ({ ...current, [lockedLanguage]: code }))
+                              setLangId(next)
+                              setCode(langDrafts[next] ?? LANGUAGE_STARTERS[next])
+                              setCases(null)
+                              clearDiagnostics()
+                              markDirty()
+                            }}
+                          >
+                            {FOREIGN_LANGUAGES.map((item) => (
+                              <option key={item} value={item}>
+                                {LANGUAGE_LABELS[item]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
                       <ForeignEditor
                         language={lockedLanguage}
                         source={code}

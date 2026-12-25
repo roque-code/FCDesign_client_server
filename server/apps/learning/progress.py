@@ -376,7 +376,7 @@ def check_attempt(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
             return _check_usecase_attempt(attempt, source)
         if tool == "diagrama" and _diagram_kind(attempt.challenge) == "class":
             return _check_class_attempt(attempt, source)
-        if tool == "codigo" and _locked_language(attempt.challenge):
+        if tool == "codigo" and _oop_code(attempt.challenge):
             return _check_oop_code_attempt(user, attempt, source, data)
         return _check_source_attempt(user, attempt, source, tool)
     workspace = load_workspace(data)
@@ -887,11 +887,27 @@ def _oop_tools(challenge: Challenge) -> list[str]:
     return chosen or ["diagrama"]
 
 
+def _oop_code(challenge: Challenge) -> bool:
+    return "codigo" in _oop_tools(challenge)
+
+
 def _locked_language(challenge: Challenge) -> str:
-    if "codigo" not in _oop_tools(challenge):
+    if not _oop_code(challenge):
         return ""
     language = _restrictions(challenge).get("language")
     return language if isinstance(language, str) and language in _LANGUAGES else ""
+
+
+def _chosen_code_language(challenge: Challenge, data: dict[str, Any]) -> str:
+    locked = _locked_language(challenge)
+    asked = data.get("language")
+    if locked:
+        if isinstance(asked, str) and asked and asked != locked:
+            raise DomainError("Este reto se resuelve en el lenguaje que pidió el docente.")
+        return locked
+    if not isinstance(asked, str) or asked not in _LANGUAGES:
+        raise DomainError("Elige el lenguaje del código.")
+    return asked
 
 
 def _require_build_tool(challenge: Challenge, tool: str) -> None:
@@ -1042,6 +1058,7 @@ def _remember_oop_check(
     *,
     outputs: list[str],
     percent: int,
+    language: str = "",
 ) -> bool:
     previous = _latest(attempt, "comprobar")
     prior = previous.get("answer") if isinstance(previous, dict) else None
@@ -1049,12 +1066,15 @@ def _remember_oop_check(
     code_passed = isinstance(prior, dict) and prior.get("code_passed") is True
     kept_outputs = prior.get("outputs") if isinstance(prior, dict) else []
     kept_percent = prior.get("percent") if isinstance(prior, dict) else 0
+    kept_language = prior.get("language") if isinstance(prior, dict) else ""
     if tool == "diagrama":
         diagram_passed = tool_passed
     if tool == "codigo":
         code_passed = tool_passed
         kept_outputs = outputs
         kept_percent = percent
+        if language:
+            kept_language = language
     tools = _oop_tools(attempt.challenge)
     overall = True
     if "diagrama" in tools and not diagram_passed:
@@ -1072,6 +1092,7 @@ def _remember_oop_check(
             "outputs": kept_outputs if isinstance(kept_outputs, list) else [],
             "percent": kept_percent if isinstance(kept_percent, int) else 0,
             "tool_passed": tool_passed,
+            "language": kept_language if isinstance(kept_language, str) else "",
         },
     )
     return overall
@@ -1080,10 +1101,7 @@ def _remember_oop_check(
 def _check_oop_code_attempt(
     user, attempt: ChallengeAttempt, source: str, data: dict[str, Any]
 ) -> dict[str, object]:
-    language = _locked_language(attempt.challenge)
-    asked = data.get("language")
-    if isinstance(asked, str) and asked and asked != language:
-        raise DomainError("Este reto se resuelve en el lenguaje que pidió el docente.")
+    language = _chosen_code_language(attempt.challenge, data)
     if len(source.encode("utf-8")) > 256 * 1024:
         raise DomainError("El código es demasiado grande.")
     cases = list(attempt.challenge.test_cases.order_by("position"))
@@ -1128,7 +1146,9 @@ def _check_oop_code_attempt(
         bindings=[],
     )
     _remember(attempt, "borrador", {"tool": "codigo"})
-    _remember_oop_check(attempt, "codigo", passed, outputs=outputs, percent=percent)
+    _remember_oop_check(
+        attempt, "codigo", passed, outputs=outputs, percent=percent, language=language
+    )
     _record_progress(attempt)
     return _bundle(attempt, passed=passed, cases=rows, percent=percent)
 
@@ -1696,7 +1716,10 @@ def save_build(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
             raise DomainError("Falta el código.")
         if len(source.encode("utf-8")) > 256 * 1024:
             raise DomainError("El código es demasiado grande.")
-        if tool == "codigo" and _locked_language(attempt.challenge):
+        if tool == "codigo" and _oop_code(attempt.challenge):
+            asked = data.get("language")
+            locked = _locked_language(attempt.challenge)
+            language = locked or (asked if isinstance(asked, str) and asked in _LANGUAGES else "")
             WorkspaceSnapshot.objects.create(
                 attempt=attempt,
                 schema_version=1,
@@ -1705,7 +1728,10 @@ def save_build(user, attempt_id, data: dict[str, Any]) -> dict[str, object]:
                 pseudocode=source,
                 bindings=[],
             )
-            _remember(attempt, "borrador", {"tool": tool})
+            draft = {"tool": tool}
+            if language:
+                draft["language"] = language
+            _remember(attempt, "borrador", draft)
             return _bundle(attempt)
         if tool == "diagrama" and _diagram_kind(attempt.challenge) in ("usecase", "class"):
             if _diagram_kind(attempt.challenge) == "class":
@@ -2059,10 +2085,23 @@ def _oop_sources(attempt: ChallengeAttempt) -> tuple[str, str]:
     return diagram, code
 
 
+def _saved_code_language(attempt: ChallengeAttempt) -> str:
+    locked = _locked_language(attempt.challenge)
+    if locked:
+        return locked
+    for stage in ("comprobar", "borrador"):
+        saved = _latest(attempt, stage)
+        answer = saved.get("answer") if isinstance(saved, dict) else None
+        language = answer.get("language") if isinstance(answer, dict) else None
+        if isinstance(language, str) and language in _LANGUAGES:
+            return language
+    return ""
+
+
 def _oop_code_solution(attempt: ChallengeAttempt) -> dict[str, object] | None:
-    language = _locked_language(attempt.challenge)
-    if not language:
+    if not _oop_code(attempt.challenge):
         return None
+    language = _saved_code_language(attempt)
     _diagram, source = _oop_sources(attempt)
     if not source.strip():
         return None

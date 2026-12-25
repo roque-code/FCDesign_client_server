@@ -9,7 +9,10 @@ FUNDAMENTOS = "fundamentos"
 OBJETOS = "objetos"
 LAB_SUBJECTS = (FUNDAMENTOS, OBJETOS)
 
-OBJETOS_BANK_DESCRIPTION = "Retos de Programación orientada a objetos. El docente agrega los suyos y los coloca en una ruta."
+OBJETOS_BANK_DESCRIPTION = (
+    "Retos de Programación orientada a objetos, de casos de uso a archivos. "
+    "El docente también puede agregar los suyos."
+)
 
 
 def clean_lab_subject(value: object, *, default: str = FUNDAMENTOS) -> str:

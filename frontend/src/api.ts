@@ -1489,7 +1489,7 @@ export const api = {
     }),
   saveBuild: (
     attemptId: string,
-    body: { tool: string; source?: string; workspace?: object },
+    body: { tool: string; source?: string; workspace?: object; language?: string },
     keepalive = false,
   ) =>
     request<LabSession>(`/api/v1/learning/attempts/${attemptId}/build/`, {

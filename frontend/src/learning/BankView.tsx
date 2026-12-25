@@ -333,11 +333,9 @@ export function BankView({ subject = "fundamentos" }: { subject?: "fundamentos" 
             <button type="button" aria-current={shelf === "catalog" ? "page" : undefined} onClick={() => chooseShelf("catalog")}>
               {t("mainShelf")}
             </button>
-            {subject === "fundamentos" ? (
-              <button type="button" aria-current={shelf === "contest" ? "page" : undefined} onClick={() => chooseShelf("contest")} disabled={!bank?.contest}>
-                {t("contestShelf")}
-              </button>
-            ) : null}
+            <button type="button" aria-current={shelf === "contest" ? "page" : undefined} onClick={() => chooseShelf("contest")} disabled={!bank?.contest}>
+              {t("contestShelf")}
+            </button>
           </div>
           <label>
             {t("topic")}

@@ -82,7 +82,12 @@ def test_el_banco_de_fundamentos_no_trae_retos_de_objetos():
     obj_titles = {item["title"] for unit in objetos.json()["units"] for item in unit["challenges"]}
     assert "Nombre, tipo y valor" in fund_titles
     assert "Nombre, tipo y valor" not in obj_titles
-    assert objetos.json()["contest"] is None
+    contest = objetos.json()["contest"]
+    assert contest is not None
+    assert contest["name"] == "Banco de concurso"
+    contest_titles = {item["title"] for unit in contest["units"] for item in unit["challenges"]}
+    assert "Quién entra al sistema" in contest_titles
+    assert "Cita del consultorio" in obj_titles
     assert LearningPath.objects.filter(name=BANK_NAME, subject="objetos", is_bank=True).exists()
 
 
@@ -607,3 +612,75 @@ def test_el_reto_pide_diagrama_y_codigo_juntos(monkeypatch):
     assert checked.status_code == 200, checked.content
     assert checked.json()["passed"] is True
     assert checked.json()["attempt"]["next_stage"] != "comprobar"
+
+
+def test_si_el_reto_no_fija_lenguaje_el_alumno_elige_cualquiera(monkeypatch):
+    teacher = _teacher("libre-profe@ejemplo.test")
+    created = teacher.post(
+        "/api/v1/learning/authored/challenges/?subject=objetos",
+        {
+            "title": "Muestra el siete en cualquier lenguaje",
+            "prompt": "Escribe un programa que muestre 7.",
+            "activity_type": "build",
+            "concept": "usecase",
+            "difficulty": 1,
+            "points": 10,
+            "question": "¿Qué muestra?",
+            "accepted": ["7"],
+            "tools": ["codigo"],
+            "cases": [{"inputs": [], "expected_output": "7\n"}],
+        },
+        format="json",
+    )
+    assert created.status_code == 201, created.content
+    body = created.json()
+    assert body["tools"] == ["codigo"]
+    assert body["language"] == ""
+
+    student = APIClient()
+    created_student = register(
+        student, email="libre-alumno@ejemplo.test", display_name="Alumno Libre"
+    )
+    opened, attempt_id = _open_objetos_attempt(
+        teacher,
+        student,
+        body["id"],
+        "Ruta de lenguaje libre",
+        "Grupo libre",
+        created_student.json()["id"],
+        "7",
+    )
+    assert opened["challenge"]["task"]["language"] == ""
+
+    seen: list[str] = []
+
+    def run(language, source, cases):
+        seen.append(language)
+        return ["7\n"] if "7" in source else ["0\n"]
+
+    monkeypatch.setattr("apps.learning.progress._execute_language", run)
+    missing = student.post(
+        f"/api/v1/learning/attempts/{attempt_id}/check/",
+        {"tool": "codigo", "source": "print(7)\n"},
+        format="json",
+    )
+    assert missing.status_code == 400, missing.content
+    java = student.post(
+        f"/api/v1/learning/attempts/{attempt_id}/check/",
+        {
+            "tool": "codigo",
+            "source": "class Main { public static void main(String[] args) { System.out.println(0); } }\n",
+            "language": "java",
+        },
+        format="json",
+    )
+    assert java.status_code == 200, java.content
+    assert java.json()["passed"] is False
+    python = student.post(
+        f"/api/v1/learning/attempts/{attempt_id}/check/",
+        {"tool": "codigo", "source": "print(7)\n", "language": "python"},
+        format="json",
+    )
+    assert python.status_code == 200, python.content
+    assert python.json()["passed"] is True
+    assert seen == ["java", "python"]

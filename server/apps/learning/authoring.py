@@ -39,6 +39,7 @@ from apps.learning.models import (
     PathAssignment,
     PathEntry,
 )
+from apps.learning.objetos_contest import CONTEST_BANK_NAME as OBJETOS_CONTEST_BANK_NAME
 from apps.learning.rubric import (
     filled_weights,
     masked_weights,
@@ -221,16 +222,15 @@ def bank_payload(teacher, subject: str = FUNDAMENTOS) -> dict[str, object]:
         payload = {"name": BANK_NAME, "description": "", "units": units}
     else:
         payload = {"name": path.name, "description": path.description, "units": units}
-    payload["contest"] = _shared_bank(CONTEST_BANK_NAME) if subject == FUNDAMENTOS else None
+    contest_name = CONTEST_BANK_NAME if subject == FUNDAMENTOS else OBJETOS_CONTEST_BANK_NAME
+    payload["contest"] = _shared_bank(contest_name, subject)
     payload["subject"] = subject
     return payload
 
 
-def _shared_bank(name: str) -> dict[str, object] | None:
+def _shared_bank(name: str, subject: str = FUNDAMENTOS) -> dict[str, object] | None:
     path = (
-        LearningPath.objects.filter(
-            name=name, is_bank=True, owner__isnull=True, subject=FUNDAMENTOS
-        )
+        LearningPath.objects.filter(name=name, is_bank=True, owner__isnull=True, subject=subject)
         .prefetch_related(
             Prefetch(
                 "units",
@@ -855,7 +855,9 @@ def _body(data: dict) -> tuple[str, dict[str, object], list[ChallengeTestCase]]:
                 restrictions["diagram"] = diagram_kind
                 restrictions["source"] = source
             if "codigo" in tools:
-                restrictions["language"] = _oop_language(data.get("language"))
+                language = _oop_language(data.get("language"))
+                if language:
+                    restrictions["language"] = language
                 cases.extend(_cases(data))
                 if not cases:
                     raise DomainError("Agrega al menos un caso con su salida esperada.")
@@ -943,6 +945,10 @@ def _oop_build_tools(data: dict) -> list[str]:
 
 
 def _oop_language(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str) and value.strip() == "":
+        return ""
     if not isinstance(value, str) or value not in _OOP_LANGUAGES:
         raise DomainError("Elige el lenguaje del código.")
     return value
