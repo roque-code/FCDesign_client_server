@@ -837,20 +837,28 @@ def _body(data: dict) -> tuple[str, dict[str, object], list[ChallengeTestCase]]:
         accepted = _phrases(data.get("accepted"), "Las respuestas", minimum=1)
         subject = clean_lab_subject(data.get("subject"))
         if is_usecase_subject(subject):
-            diagram_kind = _diagram_choice(data.get("diagram"))
-            if diagram_kind == "class":
-                diagram = _class_solution(data.get("source"))
-                source = dump_class(diagram)
-            else:
-                diagram = _usecase_solution(data.get("source"))
-                source = dump_diagram(diagram)
+            tools = _oop_build_tools(data)
             restrictions = {
                 "question": question,
                 "accepted": accepted,
-                "tools": ["diagrama"],
-                "diagram": diagram_kind,
-                "source": source,
+                "tools": tools,
+                "source": "",
             }
+            if "diagrama" in tools:
+                diagram_kind = _diagram_choice(data.get("diagram"))
+                if diagram_kind == "class":
+                    diagram = _class_solution(data.get("source"))
+                    source = dump_class(diagram)
+                else:
+                    diagram = _usecase_solution(data.get("source"))
+                    source = dump_diagram(diagram)
+                restrictions["diagram"] = diagram_kind
+                restrictions["source"] = source
+            if "codigo" in tools:
+                restrictions["language"] = _oop_language(data.get("language"))
+                cases.extend(_cases(data))
+                if not cases:
+                    raise DomainError("Agrega al menos un caso con su salida esperada.")
         else:
             restrictions = {"question": question, "accepted": accepted, "tools": _tools(data)}
             cases.extend(_cases(data))
@@ -868,7 +876,11 @@ def _body(data: dict) -> tuple[str, dict[str, object], list[ChallengeTestCase]]:
             "source": source,
             "starter": imported.workspace,
         }
-    restrictions["stages"] = parse_stages(data.get("stages"), activity=activity)
+    stages = parse_stages(data.get("stages"), activity=activity)
+    if activity == Challenge.BUILD and "codigo" in restrictions.get("tools", []):
+        if is_usecase_subject(clean_lab_subject(data.get("subject"))):
+            stages = {**stages, "lenguaje": False}
+    restrictions["stages"] = stages
     return activity, restrictions, cases
 
 
@@ -910,6 +922,30 @@ _TOOL_BLOCKS = frozenset(
 
 
 _TOOL_ORDER = ("codigo", "diagrama", "bloques")
+
+
+_OOP_TOOLS = ("diagrama", "codigo")
+_OOP_LANGUAGES = frozenset({"python", "javascript", "typescript", "java", "c", "cpp", "csharp"})
+
+
+def _oop_build_tools(data: dict) -> list[str]:
+    raw = data.get("tools")
+    if raw is None:
+        return ["diagrama"]
+    if not isinstance(raw, list):
+        raise DomainError("Las herramientas no son válidas.")
+    if any(not isinstance(item, str) or item not in _OOP_TOOLS for item in raw):
+        raise DomainError("Hay una herramienta que no existe.")
+    chosen = [name for name in _OOP_TOOLS if name in raw]
+    if not chosen:
+        raise DomainError("Elige el diagrama, el código o ambos.")
+    return chosen
+
+
+def _oop_language(value: object) -> str:
+    if not isinstance(value, str) or value not in _OOP_LANGUAGES:
+        raise DomainError("Elige el lenguaje del código.")
+    return value
 
 
 def _tools(data: dict) -> list[str]:
@@ -1085,6 +1121,9 @@ def _draft(challenge: Challenge) -> dict[str, object]:
         "diagram": (
             restrictions.get("diagram") if isinstance(restrictions.get("diagram"), str) else ""
         ),
+        "language": (
+            restrictions.get("language") if isinstance(restrictions.get("language"), str) else ""
+        ),
         "source": source,
         "hint": hints[0] if hints else "",
         "hints": hints,
@@ -1110,6 +1149,19 @@ def _editable_challenge(teacher, challenge_id) -> Challenge:
     if not mine and not shared:
         raise DomainError("No se encontró el reto.", code=NOT_FOUND, status_code=404)
     return challenge
+
+
+def _shift_language_weight(raw: object) -> object:
+    if not isinstance(raw, dict):
+        return raw
+    language = raw.get("lenguaje")
+    if isinstance(language, bool) or not isinstance(language, int) or language <= 0:
+        return {**raw, "lenguaje": 0}
+    moved = dict(raw)
+    correction = moved.get("correccion")
+    moved["correccion"] = (correction if isinstance(correction, int) else 0) + language
+    moved["lenguaje"] = 0
+    return moved
 
 
 def _diagram_choice(value: object) -> str:
@@ -1202,8 +1254,17 @@ def _fill(
     activity = _activity(data.get("activity_type"))
     data = {**data, "subject": subject}
     stages = parse_stages(data.get("stages"), activity=activity)
+    weights = data.get("weights")
+    if activity == Challenge.BUILD and is_usecase_subject(subject):
+        tools = data.get("tools")
+        wants_code = tools is None or (isinstance(tools, list) and "codigo" in tools)
+        if tools is None:
+            wants_code = False
+        if wants_code:
+            stages = {**stages, "lenguaje": False}
+            weights = _shift_language_weight(weights)
     challenge.weights = parse_weights(
-        data.get("weights"),
+        weights,
         allow_language=activity == Challenge.BUILD,
         stages=stages,
         activity=activity,

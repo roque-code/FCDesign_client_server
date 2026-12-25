@@ -50,13 +50,22 @@ _ALIASES = {
     "hint5": "pista5",
     "diagram": "tipo_diagrama",
     "diagram_type": "tipo_diagrama",
+    "tools": "herramientas",
+    "language": "lenguaje",
 }
 _COMMON = ["tipo", "titulo", "enunciado", "concepto", "dificultad", "puntos", "minutos"]
 _HINTS = ["pista1", "pista2", "pista3", "pista4", "pista5"]
 _SPECIFIC = {
     "clasificar": ["categorias", "frases"],
     "ordenar": ["instrucciones"],
-    "construir": ["pregunta", "respuestas", "tipo_diagrama", "pseudocodigo"]
+    "construir": [
+        "pregunta",
+        "respuestas",
+        "tipo_diagrama",
+        "pseudocodigo",
+        "herramientas",
+        "lenguaje",
+    ]
     + [name for index in range(1, 7) for name in (f"caso{index}_entradas", f"caso{index}_salida")],
     "predecir": ["pregunta", "respuestas", "pseudocodigo"],
 }
@@ -74,7 +83,10 @@ _NOTES = {
         "El reto abre código, diagrama y bloques. "
         "La salida esperada es el texto completo: cada Leer también escribe el dato. "
         "En Programación orientada a objetos, tipo_diagrama vale casos o clases, "
-        "y pseudocodigo guarda el diagrama de la solución."
+        "y pseudocodigo guarda el diagrama de la solución. "
+        "herramientas vale diagrama, codigo o diagrama+codigo. "
+        "Si hay codigo, lenguaje es python, javascript, typescript, java, c, cpp o csharp, "
+        "y los casos califican ese código."
     ),
     "predecir": (
         "respuestas separa las opciones con |. "
@@ -222,9 +234,18 @@ def _payload(row: dict[str, str], subject: str = FUNDAMENTOS) -> dict[str, objec
         payload["accepted"] = _pieces(row.get("respuestas", ""), "Las respuestas")
         payload["tools"] = ["diagrama"] if subject == OBJETOS else ["codigo", "diagrama", "bloques"]
         if subject == OBJETOS:
-            payload["source"] = _unescape(row.get("pseudocodigo", "") or row.get("diagrama", ""))
-            payload["diagram"] = row.get("tipo_diagrama", "") or "casos"
+            tools = _oop_csv_tools(row.get("herramientas", ""))
+            payload["tools"] = tools
+            payload["source"] = ""
             payload["cases"] = []
+            if "diagrama" in tools:
+                payload["source"] = _unescape(
+                    row.get("pseudocodigo", "") or row.get("diagrama", "")
+                )
+                payload["diagram"] = row.get("tipo_diagrama", "") or "casos"
+            if "codigo" in tools:
+                payload["language"] = (row.get("lenguaje", "") or "").strip().casefold()
+                payload["cases"] = _cases(row)
         else:
             payload["cases"] = _cases(row)
     else:
@@ -288,6 +309,25 @@ def _labeled(value: str) -> list[dict[str, str]]:
             raise DomainError("Cada frase se escribe como texto => categoria.")
         rows.append({"text": text, "category": category})
     return rows
+
+
+def _oop_csv_tools(value: str) -> list[str]:
+    text = value.strip().casefold().replace(" ", "")
+    if not text:
+        return ["diagrama"]
+    aliases = {
+        "diagrama": ["diagrama"],
+        "codigo": ["codigo"],
+        "código": ["codigo"],
+        "diagrama+codigo": ["diagrama", "codigo"],
+        "diagrama+código": ["diagrama", "codigo"],
+        "codigo+diagrama": ["diagrama", "codigo"],
+        "ambos": ["diagrama", "codigo"],
+    }
+    chosen = aliases.get(text)
+    if chosen is None:
+        raise DomainError("herramientas vale diagrama, codigo o diagrama+codigo.")
+    return chosen
 
 
 def _cases(row: dict[str, str]) -> list[dict[str, object]]:
@@ -401,6 +441,12 @@ def _export_row(challenge: Challenge, kind: str) -> dict[str, str]:
             row[f"caso{index}_salida"] = _escape_cell(case.expected_output)
         source = restrictions.get("source")
         diagram = restrictions.get("diagram")
+        tools = restrictions.get("tools")
+        language = restrictions.get("language")
+        if isinstance(tools, list) and tools:
+            row["herramientas"] = "+".join(str(item) for item in tools)
+        if isinstance(language, str) and language:
+            row["lenguaje"] = language
         if diagram in ("usecase", "class"):
             row["tipo_diagrama"] = "clases" if diagram == "class" else "casos"
             if isinstance(source, str) and source:

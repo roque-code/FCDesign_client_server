@@ -635,6 +635,7 @@ export type LabChallengeDraft = {
   cases: { name: string; inputs: string[]; expected_output: string }[]
   tools: string[]
   diagram?: string
+  language?: string
   source: string
   hint: string
   hints: string[]
@@ -660,6 +661,7 @@ export type LabChallengeInput = {
   cases?: { inputs: string[]; expected_output: string }[]
   tools?: string[]
   diagram?: string
+  language?: string
   source: string
   hints: string[]
   allowed_blocks: string[]
@@ -721,6 +723,7 @@ export type LabChallenge = {
     source?: string
     tools?: string[]
     diagram?: string
+    language?: string
     cases?: { name: string; inputs: string[]; expected_output: string }[]
     stages?: LabStages
   }
@@ -741,6 +744,8 @@ export type LabSolution = {
   blocks?: object
   draft?: boolean
   language?: LabLanguage
+  diagram_source?: string
+  code_source?: string
 }
 
 export type LabAttempt = {
@@ -1471,10 +1476,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify({}),
     }),
-  checkAttempt: (attemptId: string, workspace: object, tool?: string, source?: string) =>
+  checkAttempt: (
+    attemptId: string,
+    workspace: object,
+    tool?: string,
+    source?: string,
+    extra?: { language?: string; outputs?: string[] },
+  ) =>
     request<LabSession>(attemptCheckPath(attemptId), {
       method: "POST",
-      body: JSON.stringify({ workspace, tool, source }),
+      body: JSON.stringify({ workspace, tool, source, ...extra }),
     }),
   saveBuild: (
     attemptId: string,

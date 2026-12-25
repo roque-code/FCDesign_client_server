@@ -9,6 +9,7 @@ import { TOOL_GROUPS } from "./toolbox"
 import { WeightFields } from "./WeightFields"
 import { UseCaseStudio } from "../usecase/UseCaseStudio"
 import { ClassStudio } from "../uml/ClassStudio"
+import { FOREIGN_LANGUAGES, LANGUAGE_LABELS, type ForeignLanguage } from "../foreign/keywords"
 import {
   defaultStages,
   defaultWeights,
@@ -16,6 +17,7 @@ import {
   parseStages,
   parseWeights,
   weightTotal,
+  withStageToggle,
   type LabStages,
   type LabWeights,
 } from "./weights"
@@ -93,6 +95,7 @@ export function ChallengeForm({
   const [gradeCases, setGradeCases] = useState(true)
   const objetos = subject === "objetos"
   const [diagram, setDiagram] = useState<"usecase" | "class">("usecase")
+  const [language, setLanguage] = useState<ForeignLanguage>("java")
   const [tools, setTools] = useState<string[]>(objetos ? ["diagrama"] : ["codigo", "diagrama", "bloques"])
   const [source, setSource] = useState("")
   const [sourceCaret, setSourceCaret] = useState<number | null>(null)
@@ -151,6 +154,9 @@ export function ChallengeForm({
               : ["bloques"],
         )
         setDiagram(draft.diagram === "class" ? "class" : "usecase")
+        if (draft.language && (FOREIGN_LANGUAGES as readonly string[]).includes(draft.language)) {
+          setLanguage(draft.language as ForeignLanguage)
+        }
         setSource(draft.source)
         setLimitBlocks(draft.allowed_blocks.length > 0)
         setBlocks(draft.allowed_blocks)
@@ -178,8 +184,12 @@ export function ChallengeForm({
       setError(t("badMinutes"))
       return
     }
-    if (activity === "build" && !objetos && tools.length === 0) {
+    if (activity === "build" && tools.length === 0) {
       setError(t("needTool"))
+      return
+    }
+    if (activity === "build" && objetos && tools.includes("codigo") && cases.some((item) => item.expected.trim() === "")) {
+      setError(t("needCaseOutput"))
       return
     }
     if (activity === "build" && !objetos && gradeCases && cases.some((item) => item.expected.trim() === "")) {
@@ -190,7 +200,13 @@ export function ChallengeForm({
       setError(t("needBlock"))
       return
     }
-    const rubric = maskWeights(activity, stages, activity === "build" ? weights : { ...weights, lenguaje: 0 })
+    const askedStages =
+      activity === "build" && objetos && tools.includes("codigo") ? { ...stages, lenguaje: false } : stages
+    const rubric = maskWeights(
+      activity,
+      askedStages,
+      activity === "build" ? weights : { ...weights, lenguaje: 0 },
+    )
     if (weightTotal(rubric) !== 100) {
       setError(t("weightMust100"))
       return
@@ -212,19 +228,26 @@ export function ChallengeForm({
               .filter((item) => item.text.length > 0),
       question: question.trim(),
       accepted: lines(accepted),
-      inputs: activity === "build" && gradeCases && !objetos ? inputLines(cases[0]?.inputs ?? "") : inputLines(inputs),
-      expected_output: activity === "build" && gradeCases && !objetos ? (cases[0]?.expected ?? "") : expected,
+      inputs:
+        activity === "build" && ((gradeCases && !objetos) || (objetos && tools.includes("codigo")))
+          ? inputLines(cases[0]?.inputs ?? "")
+          : inputLines(inputs),
+      expected_output:
+        activity === "build" && ((gradeCases && !objetos) || (objetos && tools.includes("codigo")))
+          ? (cases[0]?.expected ?? "")
+          : expected,
       cases:
-        activity === "build" && gradeCases && !objetos
+        activity === "build" && ((gradeCases && !objetos) || (objetos && tools.includes("codigo")))
           ? cases.map((item) => ({ inputs: inputLines(item.inputs), expected_output: item.expected }))
           : [],
-      tools: activity === "build" ? (objetos ? ["diagrama"] : tools) : [],
-      diagram: activity === "build" && objetos ? diagram : undefined,
-      source,
+      tools: activity === "build" ? tools : [],
+      diagram: activity === "build" && objetos && tools.includes("diagrama") ? diagram : undefined,
+      language: activity === "build" && objetos && tools.includes("codigo") ? language : undefined,
+      source: activity === "build" && objetos && !tools.includes("diagrama") ? "" : source,
       hints: hints.map((item) => item.trim()).filter((item) => item.length > 0),
       allowed_blocks: activity === "build" && limitBlocks ? blocks : [],
       weights: rubric,
-      stages,
+      stages: askedStages,
     }
     setSaving(true)
     try {
@@ -436,11 +459,16 @@ export function ChallengeForm({
         activity={activity}
         weights={weights}
         onChange={setWeights}
-        stages={stages}
+        stages={activity === "build" && objetos && tools.includes("codigo") ? { ...stages, lenguaje: false } : stages}
         onStagesChange={(nextStages, nextWeights) => {
-          setStages(nextStages)
+          setStages(
+            activity === "build" && objetos && tools.includes("codigo")
+              ? { ...nextStages, lenguaje: false }
+              : nextStages,
+          )
           setWeights(nextWeights)
         }}
+        stagesLocked={false}
       />
       {activity === "classify" ? (
         <>
@@ -522,6 +550,43 @@ export function ChallengeForm({
           {objetos ? (
             <div className="usecase-solution">
               <fieldset className="block-picker">
+                <legend>{t("oopToolsLegend")}</legend>
+                <label className="check-line">
+                  <input
+                    type="checkbox"
+                    checked={tools.includes("diagrama")}
+                    onChange={() =>
+                      setTools((current) =>
+                        current.includes("diagrama")
+                          ? current.filter((item) => item !== "diagrama")
+                          : [...current, "diagrama"],
+                      )
+                    }
+                  />
+                  {t("oopDiagramTool")}
+                </label>
+                <label className="check-line">
+                  <input
+                    type="checkbox"
+                    checked={tools.includes("codigo")}
+                    onChange={() => {
+                      const next = tools.includes("codigo")
+                        ? tools.filter((item) => item !== "codigo")
+                        : [...tools, "codigo"]
+                      setTools(next)
+                      if (next.includes("codigo") && stages.lenguaje) {
+                        const shifted = withStageToggle("build", stages, weights, "lenguaje", false)
+                        setStages(shifted.stages)
+                        setWeights(shifted.weights)
+                      }
+                    }}
+                  />
+                  {t("oopCodeTool")}
+                </label>
+              </fieldset>
+              {tools.includes("diagrama") ? (
+              <>
+              <fieldset className="block-picker">
                 <legend>{t("diagramChoice")}</legend>
                 <label className="check-line">
                   <input
@@ -554,6 +619,76 @@ export function ChallengeForm({
               ) : (
                 <UseCaseStudio source={source} onSource={setSource} />
               )}
+              </>
+              ) : null}
+              {tools.includes("codigo") ? (
+                <>
+                  <label>
+                    {t("codeLanguage")}
+                    <select
+                      value={language}
+                      onChange={(event) => setLanguage(event.target.value as ForeignLanguage)}
+                    >
+                      {FOREIGN_LANGUAGES.map((item) => (
+                        <option key={item} value={item}>
+                          {LANGUAGE_LABELS[item]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="note">{t("oopCasesNote")}</p>
+                  {cases.map((item, index) => (
+                    <div key={index} className="case-editor">
+                      <div className="case-editor-head">
+                        <p>{t("caseN", { number: index + 1 })}</p>
+                        <button
+                          type="button"
+                          className="danger"
+                          disabled={cases.length <= 1}
+                          onClick={() => setCases((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}
+                        >
+                          {t("removeCase")}
+                        </button>
+                      </div>
+                      <label>
+                        {t("caseInputsNote")}
+                        <textarea
+                          value={item.inputs}
+                          rows={8}
+                          onChange={(event) =>
+                            setCases((rows) =>
+                              rows.map((row, rowIndex) =>
+                                rowIndex === index ? { ...row, inputs: event.target.value } : row,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                      <label>
+                        {t("expectedAsWritten")}
+                        <textarea
+                          value={item.expected}
+                          rows={8}
+                          onChange={(event) =>
+                            setCases((rows) =>
+                              rows.map((row, rowIndex) =>
+                                rowIndex === index ? { ...row, expected: event.target.value } : row,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setCases((rows) => [...rows, { inputs: "", expected: "" }])}
+                    disabled={cases.length >= 6}
+                  >
+                    {t("addCase")}
+                  </button>
+                </>
+              ) : null}
             </div>
           ) : (
           <>

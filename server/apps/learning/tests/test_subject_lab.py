@@ -390,3 +390,220 @@ def test_el_docente_elige_diagrama_de_clases_en_el_reto():
     )
     assert checked.status_code == 200, checked.content
     assert checked.json()["passed"] is True
+
+
+def _open_objetos_attempt(
+    teacher, student, challenge_id, path_name, group_name, student_id, reason="Cita"
+):
+    path = teacher.post(
+        "/api/v1/learning/authored/?subject=objetos",
+        {"name": path_name, "description": "", "subject": "objetos"},
+        format="json",
+    )
+    assert path.status_code == 201, path.content
+    path_id = path.json()["id"]
+    placed = teacher.put(
+        f"/api/v1/learning/authored/{path_id}/challenges/",
+        {"challenge_ids": [challenge_id]},
+        format="json",
+    )
+    assert placed.status_code == 200, placed.content
+    group = teacher.post(
+        "/api/v1/communities/",
+        {"name": group_name, "subject": "objetos"},
+        format="json",
+    )
+    assert group.status_code == 201, group.content
+    assert (
+        teacher.post(
+            f"/api/v1/communities/{group.json()['id']}/members/",
+            {"user_id": student_id},
+            format="json",
+        ).status_code
+        == 201
+    )
+    assigned = teacher.put(
+        f"/api/v1/learning/authored/{path_id}/assignments/",
+        {"student_ids": [student_id], "community_ids": []},
+        format="json",
+    )
+    assert assigned.status_code == 200, assigned.content
+    opened = student.post(
+        f"/api/v1/learning/challenges/{challenge_id}/attempts/",
+        {"path_id": path_id},
+        format="json",
+    )
+    assert opened.status_code == 200, opened.content
+    attempt_id = opened.json()["attempt"]["id"]
+    stages = opened.json()["challenge"]["task"]["stages"]
+    if stages.get("comprender"):
+        assert (
+            student.post(
+                f"/api/v1/learning/attempts/{attempt_id}/stage/",
+                {"stage": "comprender", "answer": {"ack": True}},
+                format="json",
+            ).status_code
+            == 200
+        )
+    if stages.get("razonar"):
+        assert (
+            student.post(
+                f"/api/v1/learning/attempts/{attempt_id}/stage/",
+                {"stage": "razonar", "answer": {"text": reason}},
+                format="json",
+            ).status_code
+            == 200
+        )
+    return opened.json(), attempt_id
+
+
+def test_el_docente_pide_codigo_en_un_lenguaje_y_lo_califica_con_casos(monkeypatch):
+    teacher = _teacher("codigo-profe@ejemplo.test")
+    missing = teacher.post(
+        "/api/v1/learning/authored/challenges/?subject=objetos",
+        {
+            "title": "Suma sin casos",
+            "prompt": "Escribe un programa que muestre 7.",
+            "activity_type": "build",
+            "concept": "usecase",
+            "difficulty": 1,
+            "points": 10,
+            "question": "¿Qué muestra?",
+            "accepted": ["7"],
+            "tools": ["codigo"],
+            "language": "python",
+            "cases": [],
+        },
+        format="json",
+    )
+    assert missing.status_code == 400, missing.content
+
+    created = teacher.post(
+        "/api/v1/learning/authored/challenges/?subject=objetos",
+        {
+            "title": "Muestra el siete",
+            "prompt": "Escribe un programa en Python que muestre 7.",
+            "activity_type": "build",
+            "concept": "usecase",
+            "difficulty": 1,
+            "points": 10,
+            "question": "¿Qué muestra?",
+            "accepted": ["7"],
+            "tools": ["codigo"],
+            "language": "python",
+            "cases": [{"inputs": [], "expected_output": "7\n"}],
+        },
+        format="json",
+    )
+    assert created.status_code == 201, created.content
+    body = created.json()
+    assert body["tools"] == ["codigo"]
+    assert body["language"] == "python"
+    assert body["stages"]["lenguaje"] is False
+    assert body["cases"][0]["expected_output"] == "7\n"
+
+    student = APIClient()
+    created_student = register(
+        student, email="codigo-alumno@ejemplo.test", display_name="Alumno Codigo"
+    )
+    opened, attempt_id = _open_objetos_attempt(
+        teacher,
+        student,
+        body["id"],
+        "Ruta de código",
+        "Grupo código",
+        created_student.json()["id"],
+        "7",
+    )
+    assert opened["challenge"]["task"]["tools"] == ["codigo"]
+    assert opened["challenge"]["task"]["language"] == "python"
+    assert opened["challenge"]["task"]["diagram"] == ""
+
+    monkeypatch.setattr(
+        "apps.learning.progress._execute_language",
+        lambda language, source, cases: ["7\n"] if "7" in source else ["0\n"],
+    )
+    wrong_language = student.post(
+        f"/api/v1/learning/attempts/{attempt_id}/check/",
+        {"tool": "codigo", "source": "print(7)\n", "language": "java"},
+        format="json",
+    )
+    assert wrong_language.status_code == 400, wrong_language.content
+    failed = student.post(
+        f"/api/v1/learning/attempts/{attempt_id}/check/",
+        {"tool": "codigo", "source": "print(0)\n", "language": "python"},
+        format="json",
+    )
+    assert failed.status_code == 200, failed.content
+    assert failed.json()["passed"] is False
+    checked = student.post(
+        f"/api/v1/learning/attempts/{attempt_id}/check/",
+        {"tool": "codigo", "source": "print(7)\n", "language": "python"},
+        format="json",
+    )
+    assert checked.status_code == 200, checked.content
+    assert checked.json()["passed"] is True
+    assert checked.json()["attempt"]["next_stage"] != "lenguaje"
+
+
+def test_el_reto_pide_diagrama_y_codigo_juntos(monkeypatch):
+    teacher = _teacher("ambos-profe@ejemplo.test")
+    created = teacher.post(
+        "/api/v1/learning/authored/challenges/?subject=objetos",
+        {
+            "title": "Clase y programa",
+            "prompt": "Dibuja la clase Cita y escribe un programa que muestre 7.",
+            "activity_type": "build",
+            "concept": "usecase",
+            "difficulty": 1,
+            "points": 10,
+            "question": "¿Qué clase se pide?",
+            "accepted": ["Cita"],
+            "tools": ["diagrama", "codigo"],
+            "diagram": "class",
+            "language": "python",
+            "source": json.dumps(CLASS_SOLUTION),
+            "cases": [{"inputs": [], "expected_output": "7\n"}],
+        },
+        format="json",
+    )
+    assert created.status_code == 201, created.content
+    body = created.json()
+    assert body["tools"] == ["diagrama", "codigo"]
+    assert body["diagram"] == "class"
+    assert body["language"] == "python"
+
+    student = APIClient()
+    created_student = register(
+        student, email="ambos-alumno@ejemplo.test", display_name="Alumno Ambos"
+    )
+    opened, attempt_id = _open_objetos_attempt(
+        teacher,
+        student,
+        body["id"],
+        "Ruta de ambos",
+        "Grupo ambos",
+        created_student.json()["id"],
+    )
+    assert opened["challenge"]["task"]["tools"] == ["diagrama", "codigo"]
+    diagram = student.post(
+        f"/api/v1/learning/attempts/{attempt_id}/check/",
+        {"tool": "diagrama", "source": json.dumps(CLASS_SOLUTION)},
+        format="json",
+    )
+    assert diagram.status_code == 200, diagram.content
+    assert diagram.json()["passed"] is True
+    assert diagram.json()["attempt"]["next_stage"] == "comprobar"
+
+    monkeypatch.setattr(
+        "apps.learning.progress._execute_language",
+        lambda language, source, cases: ["7\n"],
+    )
+    checked = student.post(
+        f"/api/v1/learning/attempts/{attempt_id}/check/",
+        {"tool": "codigo", "source": "print(7)\n", "language": "python"},
+        format="json",
+    )
+    assert checked.status_code == 200, checked.content
+    assert checked.json()["passed"] is True
+    assert checked.json()["attempt"]["next_stage"] != "comprobar"

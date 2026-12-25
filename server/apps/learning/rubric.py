@@ -156,6 +156,9 @@ def _require_zero_for_skipped(
 def challenge_uses_language(challenge: Any) -> bool:
     if getattr(challenge, "activity_type", None) != "build":
         return False
+    restrictions = getattr(challenge, "restrictions", None)
+    if isinstance(restrictions, dict) and restrictions.get("language"):
+        return False
     cases = getattr(challenge, "test_cases", None)
     if cases is None:
         return False

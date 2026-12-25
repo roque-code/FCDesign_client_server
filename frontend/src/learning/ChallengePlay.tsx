@@ -452,6 +452,12 @@ export function ChallengePlay({
           setGrade(graded.percent)
           if (graded.cases?.length) setLangCases(graded.cases)
         }
+        const locked = result.challenge.task.language
+        if (locked && (FOREIGN_LANGUAGES as readonly string[]).includes(locked)) {
+          const language = locked as ForeignLanguage
+          setLangId(language)
+          setCode((current) => (current.trim() && !/^Algoritmo\b/i.test(current.trim()) ? current : LANGUAGE_STARTERS[language]))
+        }
         const items = result.challenge.task.items ?? []
         if (result.challenge.activity_type === "order") setOrder(items.map((item) => item.id))
         const draft = result.attempt.draft
@@ -468,7 +474,9 @@ export function ChallengePlay({
                 ? "bloques"
                 : draft.tool
           setMode(tool)
-          if (tool === "codigo" && !blankDraft) setCode(draft.source)
+          if (draft.code_source?.trim()) setCode(draft.code_source)
+          else if (tool === "codigo" && !blankDraft) setCode(draft.source)
+          if (draft.diagram_source?.trim()) setDiagramSource(draft.diagram_source)
           if (tool === "diagrama" && !blankDraft) {
             setDiagramSource(draft.source)
             void api.preferences().then(
@@ -572,6 +580,8 @@ export function ChallengePlay({
     setError("")
     if (rows.length > 0) {
       setNote(incomplete ? t("casesNeedAll", { done, total: rows.length }) : t("casesAllMatch"))
+    } else if (settled.passed === true && settled.attempt.next_stage === "comprobar") {
+      setNote(t("partReadyNeedOther"))
     } else if (settled.passed === true) {
       setNote(t("programReady"))
     } else {
@@ -742,6 +752,12 @@ export function ChallengePlay({
   const tools = buildTools
   const specCases = challenge.task.cases ?? []
   const buildMode = mode && tools.includes(mode) ? mode : (tools[0] ?? "bloques")
+  const oopCode = Boolean(challenge.task.language) && tools.includes("codigo")
+  const lockedLanguage = (
+    challenge.task.language && (FOREIGN_LANGUAGES as readonly string[]).includes(challenge.task.language)
+      ? challenge.task.language
+      : langId
+  ) as ForeignLanguage
 
   function move(index: number, delta: number) {
     setOrder((currentOrder) => {
@@ -816,6 +832,23 @@ export function ChallengePlay({
     setCases(null)
     setLabRun(null)
     try {
+      if (oopCode && buildMode === "codigo") {
+        const checked = await localForeignCheck(lockedLanguage, code)
+        revealDiagnostics(
+          checked.diagnostics.map((item, index) => ({
+            severity: item.severity,
+            code: `foreign-${index}`,
+            message: item.message,
+            line: item.line ?? 0,
+            column: item.column ?? 0,
+            suggestion: null,
+          })),
+          checked.diagnostics,
+        )
+        setNote(foreignReport(checked))
+        if (checked.stdout || checked.stderr) setOutput(`${checked.stdout}${checked.stderr}`)
+        return
+      }
       if (buildMode === "bloques") {
         const canvas = await canvasWorkspace()
         if (!canvas) {
@@ -939,6 +972,10 @@ export function ChallengePlay({
   }
 
   async function executeCode() {
+    if (oopCode && buildMode === "codigo") {
+      await executeOopCode()
+      return
+    }
     if (busy || playing || !canExecuteToday(account)) return
     flushSave()
     suspendFocusWatch()
@@ -1018,7 +1055,57 @@ export function ChallengePlay({
       return
     }
     const source = buildMode === "codigo" ? code : diagramSource
+    if (oopCode && buildMode === "codigo") {
+      const spec = challenge.task.cases ?? []
+      await run(async () => {
+        const extra: { language: string; outputs?: string[] } = { language: lockedLanguage }
+        if (inInstalledApp()) extra.outputs = await runLanguageCases(lockedLanguage, source, spec)
+        return api.checkAttempt(attempt.id, {}, "codigo", source, extra)
+      })
+      return
+    }
     await run(() => api.checkAttempt(attempt.id, {}, buildMode, source))
+  }
+
+  async function executeOopCode() {
+    if (busy || code.trim() === "" || !canExecuteToday(account)) return
+    flushSave()
+    suspendFocusWatch()
+    setBusy(true)
+    if (watched) enterFullscreen()
+    closeForeignSession()
+    setError("")
+    setNote("")
+    setOutput("")
+    clearDiagnostics()
+    setLangInput("")
+    try {
+      if (inInstalledApp()) {
+        const quota = await api.consumeExecution()
+        onAccount(withRunUsage(account, quota.used))
+      }
+      const payload = await localForeignOpen(lockedLanguage, code)
+      if (!inInstalledApp()) onAccount(bumpRunUsage(account))
+      foreignSession.current = payload.session || ""
+      setLangWaiting(payload.status === "waiting")
+      setLangActive(Boolean(payload.session) || payload.status === "waiting")
+      setOutput(`${payload.stdout}${payload.stderr}` || payload.message || t("noOutput"))
+      if (payload.status === "error" || payload.status === "missing") {
+        setError(payload.message || t("foreignFailed"))
+        setLangActive(false)
+        foreignSession.current = ""
+      } else if (payload.status !== "waiting") {
+        foreignSession.current = ""
+        setLangActive(false)
+      }
+    } catch (caught) {
+      setError(messageOf(caught, t("foreignFailed")))
+      setLangActive(false)
+    } finally {
+      setBusy(false)
+      if (foreignSession.current) holdFocusWatchWhileRun()
+      else resumeFocusWatch()
+    }
   }
 
   function closeForeignSession() {
@@ -1313,12 +1400,15 @@ export function ChallengePlay({
     diagnostics.length > 0 ||
     Boolean(error) ||
     Boolean(labRun) ||
-    Boolean(output)
+    Boolean(output) ||
+    langWaiting
   const runLimit = accessOf(account).limits.max_executions_per_day
   const runsLeft = runLimit == null ? null : Math.max(0, runLimit - (account.usage.executions_today ?? 0))
   const canStop =
-    Boolean(labRun?.id) &&
-    ["running", "paused", "waiting_input", "starting"].includes(labRun?.status ?? "")
+    (Boolean(labRun?.id) &&
+      ["running", "paused", "waiting_input", "starting"].includes(labRun?.status ?? "")) ||
+    langActive ||
+    langWaiting
   const clampGuideWidth = (value: number) =>
     clampIn(value, frameRef.current, 1200, 200, 300 + (rightOpen ? promptWidth : 0), "width")
   const clampPromptWidth = (value: number) =>
@@ -1350,13 +1440,13 @@ export function ChallengePlay({
                 <li>{t("proveAll")}</li>
                 <li>{t("outputExact")}</li>
                 <li>{t("explainGate")}</li>
-                <li>{t("languageAfterCheck")}</li>
+                {stages.includes("lenguaje") ? <li>{t("languageAfterCheck")}</li> : null}
                 <li>{t("stayCheck")}</li>
               </ul>
             ) : (
               <ul className="build-spec">
                 <li>{t("proveProgram")}</li>
-                <li>{t("noCaseThenLanguage")}</li>
+                {stages.includes("lenguaje") ? <li>{t("noCaseThenLanguage")}</li> : null}
                 <li>{t("explainAfterOpen")}</li>
               </ul>
             )}
@@ -1629,25 +1719,43 @@ export function ChallengePlay({
               </div>
               {tools.includes("codigo") ? (
                 <div className="stage-canvas is-build" hidden={buildMode !== "codigo"}>
-                  <CodeEditor
-                    source={code}
-                    keywords={keywords}
-                    stdlib={stdlib}
-                    indentSize={4}
-                    theme={prefs.theme}
-                    jump={jump}
-                    breakpoints={[]}
-                    currentLine={errorLine}
-                    marks={diagnostics}
-                    onToggleBreakpoint={() => undefined}
-                    onChange={(next) => {
-                      setCode(next)
-                      markDirty()
-                    }}
-                    onCursor={() => undefined}
-                    pasteBlocked={pasteBlocked}
-                    semicolons={prefs.require_semicolons}
-                  />
+                  {oopCode ? (
+                    <>
+                      <p className="note">{LANGUAGE_LABELS[lockedLanguage]}</p>
+                      <ForeignEditor
+                        language={lockedLanguage}
+                        source={code}
+                        onChange={(next) => {
+                          setCode(next)
+                          markDirty()
+                        }}
+                        pasteBlocked={pasteBlocked}
+                        label={t("languagePaste")}
+                        marks={langMarks}
+                        jump={jump}
+                      />
+                    </>
+                  ) : (
+                    <CodeEditor
+                      source={code}
+                      keywords={keywords}
+                      stdlib={stdlib}
+                      indentSize={4}
+                      theme={prefs.theme}
+                      jump={jump}
+                      breakpoints={[]}
+                      currentLine={errorLine}
+                      marks={diagnostics}
+                      onToggleBreakpoint={() => undefined}
+                      onChange={(next) => {
+                        setCode(next)
+                        markDirty()
+                      }}
+                      onCursor={() => undefined}
+                      pasteBlocked={pasteBlocked}
+                      semicolons={prefs.require_semicolons}
+                    />
+                  )}
                   {pasteBlocked ? <p className="note">{t("pasteBlockedNote")}</p> : null}
                 </div>
               ) : null}
@@ -1730,7 +1838,19 @@ export function ChallengePlay({
                 >
                   {t("run")}
                 </button>
-                <button type="button" disabled={!canStop || busy} onClick={() => void stopRun()}>
+                <button
+                  type="button"
+                  disabled={!canStop || busy}
+                  onClick={() => {
+                    if (oopCode && (langActive || langWaiting)) {
+                      closeForeignSession()
+                      setBusy(false)
+                      resumeFocusWatch()
+                      return
+                    }
+                    void stopRun()
+                  }}
+                >
                   {t("stop")}
                 </button>
                 <button
@@ -1779,6 +1899,28 @@ export function ChallengePlay({
                   ) : null}
                   {cases ? (
                     <CaseResults rows={cases} passedLabel={t("passed")} failedLabel={t("mismatch")} />
+                  ) : null}
+                  {oopCode && langWaiting ? (
+                    <div className="lab-input">
+                      <label>
+                        {t("yourAnswer")}
+                        <input
+                          value={langInput}
+                          onChange={(event) => setLangInput(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key !== "Enter") return
+                            event.preventDefault()
+                            event.stopPropagation()
+                            void sendLanguageInput(event)
+                          }}
+                          autoComplete="off"
+                          placeholder={t("emptyLineHint")}
+                        />
+                      </label>
+                      <button type="button" disabled={busy} onClick={(event) => void sendLanguageInput(event)}>
+                        {t("send")}
+                      </button>
+                    </div>
                   ) : null}
                   {labRun || output ? (
                     <div className="build-console">

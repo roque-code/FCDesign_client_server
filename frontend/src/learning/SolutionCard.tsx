@@ -55,6 +55,7 @@ export function SolutionCard({
   const blockState = solution.blocks
   const hasBlocks = solution.tool === "bloques" && blockState != null && Object.keys(blockState as object).length > 0
   // Sin Probar: el borrador autoguardado se muestra como texto aunque la herramienta sea diagrama.
+  const foreignCode = solution.tool === "codigo" && Boolean(solution.language?.language)
   const showCode =
     hasSource &&
     (preferSource ||
@@ -88,13 +89,13 @@ export function SolutionCard({
           />
         </div>
       ) : null}
-      {showDiagram ? (
+      {showDiagram || (solution.diagram_source && solution.diagram_source.trim().startsWith("{")) ? (
         <div className="answer-stage">
-          {solution.source.trim().startsWith("{") ? (
-            looksLikeClassDiagram(solution.source) ? (
-              <ClassStudio source={solution.source} readOnly />
+          {(solution.diagram_source || solution.source).trim().startsWith("{") ? (
+            looksLikeClassDiagram(solution.diagram_source || solution.source) ? (
+              <ClassStudio source={solution.diagram_source || solution.source} readOnly />
             ) : (
-              <UseCaseStudio source={solution.source} readOnly />
+              <UseCaseStudio source={solution.diagram_source || solution.source} readOnly />
             )
           ) : (
             <Composer
@@ -109,10 +110,14 @@ export function SolutionCard({
           )}
         </div>
       ) : null}
-      {showCode ? (
-        <HighlightedCode source={spellText(locale, solution.source)} reserved={reserved} />
+      {showCode && !solution.diagram_source ? (
+        <HighlightedCode
+          source={foreignCode ? solution.source : spellText(locale, solution.source)}
+          reserved={foreignCode ? undefined : reserved}
+          language={foreignCode ? (solution.language?.language as ForeignLanguage) : undefined}
+        />
       ) : null}
-      {solution.language && hasLanguage ? (
+      {solution.language && hasLanguage && solution.language.source !== solution.source ? (
         <>
           <h2>{LANGUAGE_LABELS[solution.language.language as ForeignLanguage] ?? solution.language.language}</h2>
           {solution.language.draft ? (

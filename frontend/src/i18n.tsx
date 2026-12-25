@@ -764,7 +764,7 @@ const es = {
   csvNoteClassify: "categorias separa los nombres con |. frases usa texto => categoria y separa las frases con |.",
   csvNoteOrder: "instrucciones van en el orden correcto, separadas con |.",
   csvNoteBuild:
-    "respuestas separa las opciones con |. Cada caso usa casoN_entradas (valores separados con |) y casoN_salida. Los casos van del 1 al 6, sin huecos. En la salida, \\n es un salto de línea. El reto abre código, diagrama y bloques. La salida esperada es el texto completo: cada Leer también escribe el dato.",
+    "respuestas separa las opciones con |. Cada caso usa casoN_entradas (valores separados con |) y casoN_salida. Los casos van del 1 al 6, sin huecos. En la salida, \\n es un salto de línea. El reto abre código, diagrama y bloques. La salida esperada es el texto completo: cada Leer también escribe el dato. En Programación orientada a objetos, herramientas vale diagrama, codigo o diagrama+codigo, y lenguaje fija el lenguaje del código.",
   csvNotePredict:
     "respuestas separa las opciones con |. pseudocodigo es el programa. \\n es un salto de línea. El algoritmo se llama Laboratorio y no usa Leer.",
   csvEmpty: "El archivo CSV está vacío.",
@@ -1547,6 +1547,12 @@ const es = {
   classDiagram: "Diagrama de clases",
   classSolution: "Diagrama de clases de la solución",
   diagramChoice: "Diagrama para resolver el reto",
+  oopToolsLegend: "Qué tiene que resolver el alumno",
+  oopDiagramTool: "Diagrama",
+  oopCodeTool: "Código",
+  codeLanguage: "Lenguaje del código",
+  oopCasesNote: "El código se califica con estos casos. El alumno escribe en el lenguaje elegido.",
+  partReadyNeedOther: "Esta parte coincide. Falta la otra.",
 }
 
 const en: { [Key in keyof typeof es]: string } = {
@@ -2311,7 +2317,7 @@ const en: { [Key in keyof typeof es]: string } = {
   csvNoteClassify: "categorias separates names with |. frases uses text => category and separates phrases with |.",
   csvNoteOrder: "instrucciones lists the steps in the correct order, separated with |.",
   csvNoteBuild:
-    "respuestas separates options with |. Each case uses casoN_entradas (values separated with |) and casoN_salida. Cases run from 1 to 6, with no gaps. In the output, \\n is a line break. The challenge opens code, a diagram, and blocks. The expected output is the full text: each Read also writes the value.",
+    "respuestas separates options with |. Each case uses casoN_entradas (values separated with |) and casoN_salida. Cases run from 1 to 6, with no gaps. In the output, \\n is a line break. The challenge opens code, a diagram, and blocks. The expected output is the full text: each Read also writes the value. In object-oriented programming, herramientas is diagrama, codigo, or diagrama+codigo, and lenguaje locks the code language.",
   csvNotePredict:
     "respuestas separates options with |. pseudocodigo is the program. \\n is a line break. The algorithm is named Laboratorio and does not use Read.",
   csvEmpty: "The CSV file is empty.",
@@ -3094,6 +3100,12 @@ const en: { [Key in keyof typeof es]: string } = {
   classDiagram: "Class diagram",
   classSolution: "Class diagram of the solution",
   diagramChoice: "Diagram required to solve the challenge",
+  oopToolsLegend: "What the student has to solve",
+  oopDiagramTool: "Diagram",
+  oopCodeTool: "Code",
+  codeLanguage: "Code language",
+  oopCasesNote: "The code is graded with these cases. The student writes in the chosen language.",
+  partReadyNeedOther: "This part matches. The other part is still missing.",
 }
 
 const catalogs = { es, en }
