@@ -63,11 +63,12 @@ export function CommunitiesPanel({
   const [creating, setCreating] = useState(false)
 
   async function loadList(prefer?: string) {
-    const page = await api.communities()
+    const page = await api.communities(true)
     setCommunities(page.results)
+    const visible = page.results.filter((item) => !item.hidden)
     const next = prefer && page.results.some((item) => item.id === prefer)
       ? prefer
-      : page.results[0]?.id ?? ""
+      : visible[0]?.id ?? page.results[0]?.id ?? ""
     setSelectedId(next)
     if (!next) setDetail(null)
   }
@@ -175,7 +176,7 @@ export function CommunitiesPanel({
     try {
       await api.removeMember(selectedId, person.id)
       setDetail(await api.community(selectedId))
-      setCommunities((await api.communities()).results)
+      setCommunities((await api.communities(true)).results)
     } catch (caught) {
       setError(caught instanceof ApiError ? translatedMessage(caught.message) : t("removeError"))
     }
@@ -193,6 +194,7 @@ export function CommunitiesPanel({
               paste_enabled: saved.paste_enabled,
               focus_watch: saved.focus_watch,
               focus_limit: saved.focus_limit,
+              hidden: saved.hidden,
             }
           : item,
       ),
@@ -226,6 +228,16 @@ export function CommunitiesPanel({
       remember(await api.setMemberPaste(selectedId, person.id, enabled))
     } catch (caught) {
       setError(caught instanceof ApiError ? translatedMessage(caught.message) : t("pasteSaveError"))
+    }
+  }
+
+  async function setGroupHidden(hidden: boolean) {
+    if (!selectedId) return
+    setError("")
+    try {
+      remember(await api.setCommunityHidden(selectedId, hidden))
+    } catch (caught) {
+      setError(caught instanceof ApiError ? translatedMessage(caught.message) : t("communityOpenError"))
     }
   }
 
@@ -316,8 +328,9 @@ export function CommunitiesPanel({
               <button className="primary" type="submit">{t("create")}</button>
             </form>
             ) : null}
+            <div className="communities-groups">
             <ul>
-              {communities.map((item) => (
+              {communities.filter((item) => !item.hidden).map((item) => (
                 <li key={item.id}>
                   <button
                     type="button"
@@ -335,7 +348,32 @@ export function CommunitiesPanel({
                 </li>
               ))}
             </ul>
-            {communities.length === 0 && <p className="note">{t("communityEmpty")}</p>}
+            {communities.filter((item) => !item.hidden).length === 0 && <p className="note">{t("communityEmpty")}</p>}
+            {communities.some((item) => item.hidden) ? (
+              <>
+                <h3>{t("hiddenCommunities")}</h3>
+                <ul>
+                  {communities.filter((item) => item.hidden).map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        aria-current={item.id === selectedId}
+                        onClick={() => {
+                          setSelectedId(item.id)
+                          setCopied(false)
+                          if (narrow) setPane("detail")
+                        }}
+                      >
+                        <strong>{item.name}</strong>
+                        <span>{t(SUBJECTS.find((spec) => spec.id === item.subject)?.nameKey ?? "subjectFundamentos")}</span>
+                        <span>{t("hiddenCommunity")}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            </div>
           </div>
           <div className="communities-detail">
             {narrow ? (
@@ -348,6 +386,9 @@ export function CommunitiesPanel({
                 <div className="community-head">
                   <div className="communities-title">
                     <h3>{detail.name}</h3>
+                    <button type="button" onClick={() => void setGroupHidden(!detail.hidden)}>
+                      {t(detail.hidden ? "showCommunity" : "hideCommunity")}
+                    </button>
                     <button type="button" className="danger" onClick={() => void removeCommunity()}>{t("remove")}</button>
                   </div>
                   <label>
@@ -369,6 +410,7 @@ export function CommunitiesPanel({
                       ))}
                     </select>
                   </label>
+                  {detail.hidden ? <p className="note">{t("communityHiddenNote")}</p> : null}
                   <div className="community-switches">
                     <label className="translation-switch">
                       <input

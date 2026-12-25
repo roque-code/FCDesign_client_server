@@ -762,7 +762,12 @@ a.manual-download:hover, button.manual-download:hover { background: var(--hover)
 
 .communities-list form { display: grid; gap: 0.45rem; }
 
-.communities-list > ul { overflow: auto; min-height: 0; align-content: start; }
+.communities-list > ul,
+.communities-groups { overflow: auto; min-height: 0; align-content: start; }
+
+.communities-groups { display: grid; gap: 0.55rem; }
+
+.communities-groups h3 { margin: 0.2rem 0 0; }
 
 .communities-detail {
   overflow: auto;

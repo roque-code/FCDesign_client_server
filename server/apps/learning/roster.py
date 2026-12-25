@@ -47,7 +47,7 @@ def _require_teacher(user) -> None:
 
 def _member_ids(teacher) -> list[int]:
     return list(
-        Membership.objects.filter(community__owner=teacher)
+        Membership.objects.filter(community__owner=teacher, community__hidden=False)
         .values_list("user_id", flat=True)
         .distinct()
     )
@@ -56,7 +56,7 @@ def _member_ids(teacher) -> list[int]:
 def _communities_of(teacher) -> dict[int, list[str]]:
     grouped: dict[int, list[str]] = {}
     rows = (
-        Membership.objects.filter(community__owner=teacher)
+        Membership.objects.filter(community__owner=teacher, community__hidden=False)
         .order_by("community__name")
         .values_list("user_id", "community__name")
     )
@@ -384,7 +384,7 @@ def roster_payload(teacher, subject: str | None = None) -> dict[str, object]:
 
 def _community_choices(teacher) -> list[dict[str, object]]:
     choices: list[dict[str, object]] = []
-    owned = teacher.communities.order_by("name")
+    owned = teacher.communities.filter(hidden=False).order_by("name")
     for community in owned:
         students = community.memberships.exclude(user__profile__role=Profile.TEACHER).count()
         choices.append(

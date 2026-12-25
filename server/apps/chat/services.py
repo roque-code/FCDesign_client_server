@@ -71,15 +71,16 @@ def communities_for(user: User, subject: str):
     require_chat_user(user)
     role = user.profile.role
     if role == Profile.TEACHER:
-        owned = Community.objects.filter(owner=user, subject=subject)
+        owned = Community.objects.filter(owner=user, subject=subject, hidden=False)
         joined = Community.objects.filter(
             memberships__user=user,
             owner__profile__role=Profile.TEACHER,
             subject=subject,
+            hidden=False,
         )
         ids = set(owned.values_list("id", flat=True)) | set(joined.values_list("id", flat=True))
         return (
-            Community.objects.filter(id__in=ids, subject=subject)
+            Community.objects.filter(id__in=ids, subject=subject, hidden=False)
             .select_related("owner__profile")
             .order_by("name")
         )
@@ -88,6 +89,7 @@ def communities_for(user: User, subject: str):
             memberships__user=user,
             owner__profile__role=Profile.TEACHER,
             subject=subject,
+            hidden=False,
         )
         .select_related("owner__profile")
         .order_by("name")
@@ -96,6 +98,8 @@ def communities_for(user: User, subject: str):
 
 
 def can_see(user: User, community: Community) -> bool:
+    if community.hidden:
+        return False
     if community.owner_id == user.pk:
         return user.profile.role == Profile.TEACHER
     return Membership.objects.filter(community=community, user=user).exists()

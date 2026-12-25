@@ -330,7 +330,11 @@ def _detail(path: LearningPath) -> dict[str, object]:
         "created_at"
     )
     for item in assignments:
-        if item.community_id is not None and item.community is not None:
+        if (
+            item.community_id is not None
+            and item.community is not None
+            and not item.community.hidden
+        ):
             communities.append({"id": str(item.community_id), "name": item.community.name})
         elif item.student_id is not None and item.student is not None:
             students.append(
@@ -657,13 +661,15 @@ def set_assignments(
     communities = list(Community.objects.filter(pk__in=community_keys, owner=teacher))
     if len(communities) != len(community_keys):
         raise DomainError("No se encontró la comunidad.", code=NOT_FOUND, status_code=404)
+    if any(community.hidden for community in communities):
+        raise DomainError("Ese grupo está oculto.")
     students = list(get_user_model().objects.select_related("profile").filter(pk__in=people))
     if len(students) != len(people):
         raise DomainError("No se encontró al alumno.", code=NOT_FOUND, status_code=404)
     member_ids = set(
-        Membership.objects.filter(community__owner=teacher, user_id__in=people).values_list(
-            "user_id", flat=True
-        )
+        Membership.objects.filter(
+            community__owner=teacher, community__hidden=False, user_id__in=people
+        ).values_list("user_id", flat=True)
     )
     for student in students:
         if student.profile.role != Profile.STUDENT or student.pk not in member_ids:
@@ -672,12 +678,20 @@ def set_assignments(
                 code=NOT_FOUND,
                 status_code=404,
             )
+    kept_hidden = list(
+        path.assignments.filter(community__hidden=True).values_list("community_id", flat=True)
+    )
     path.assignments.all().delete()
     PathAssignment.objects.bulk_create(
         [PathAssignment(path=path, community=community) for community in communities]
         + [PathAssignment(path=path, student=student) for student in students]
+        + [
+            PathAssignment(path=path, community_id=community_id)
+            for community_id in kept_hidden
+            if community_id is not None
+        ]
     )
-    if communities or students:
+    if communities or students or kept_hidden:
         path.is_published = True
         path.save(update_fields=["is_published", "updated_at"])
     return _detail(path)

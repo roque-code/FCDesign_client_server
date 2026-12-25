@@ -407,7 +407,9 @@ def test_el_alumno_entra_con_el_codigo_de_la_comunidad(client):
     assert len(code) == 6
     assert created.json()["students"] == []
 
-    joined = student.post("/api/v1/communities/join/", {"code": f" {code[:3]}-{code[3:]} "}, format="json")
+    joined = student.post(
+        "/api/v1/communities/join/", {"code": f" {code[:3]}-{code[3:]} "}, format="json"
+    )
     assert joined.status_code == 201, joined.content
     assert joined.json()["name"] == "Grupo Código"
     again = student.post("/api/v1/communities/join/", {"code": code.lower()}, format="json")
@@ -476,3 +478,79 @@ def test_el_docente_ve_quien_esta_conectado_en_el_grupo(client):
     stored.save()
     detail = client.get(f"/api/v1/communities/{group['id']}/").json()
     assert detail["students"][0]["presence"] == "offline"
+
+
+def test_el_docente_oculta_una_comunidad_y_deja_de_verse_en_las_demas_pantallas():
+    teacher, _teacher_body = _session(
+        "oculta-profe@ejemplo.test", display_name="Profe Oculta", role="teacher"
+    )
+    student, student_body = _session("oculta-alumno@ejemplo.test", display_name="Alumno Oculto")
+    created = teacher.post(
+        "/api/v1/communities/",
+        {"name": "Grupo oculto", "subject": "objetos"},
+        format="json",
+    )
+    assert created.status_code == 201, created.content
+    community_id = created.json()["id"]
+    code = created.json()["join_code"]
+    added = teacher.post(
+        f"/api/v1/communities/{community_id}/members/",
+        {"user_id": student_body["id"]},
+        format="json",
+    )
+    assert added.status_code == 201, added.content
+
+    hidden = teacher.patch(
+        f"/api/v1/communities/{community_id}/",
+        {"hidden": True},
+        format="json",
+    )
+    assert hidden.status_code == 200, hidden.content
+    assert hidden.json()["hidden"] is True
+
+    listed = teacher.get("/api/v1/communities/")
+    assert listed.status_code == 200
+    assert listed.json()["results"] == []
+    managed = teacher.get("/api/v1/communities/?include_hidden=1")
+    assert [item["id"] for item in managed.json()["results"]] == [community_id]
+    assert managed.json()["results"][0]["hidden"] is True
+
+    classroom = teacher.get("/api/v1/classroom/students/")
+    assert classroom.status_code == 200
+    assert classroom.json()["results"] == []
+
+    joined = student.post("/api/v1/communities/join/", {"code": code}, format="json")
+    assert joined.status_code == 400
+    assert joined.json()["error"]["message"] == "Esa comunidad no está disponible."
+
+    path = teacher.post(
+        "/api/v1/learning/authored/?subject=objetos",
+        {"name": "Ruta oculta", "description": "", "subject": "objetos"},
+        format="json",
+    )
+    assert path.status_code == 201, path.content
+    refused = teacher.put(
+        f"/api/v1/learning/authored/{path.json()['id']}/assignments/",
+        {"community_ids": [community_id], "student_ids": []},
+        format="json",
+    )
+    assert refused.status_code == 400
+    assert refused.json()["error"]["message"] == "Ese grupo está oculto."
+    refused_student = teacher.put(
+        f"/api/v1/learning/authored/{path.json()['id']}/assignments/",
+        {"community_ids": [], "student_ids": [student_body["id"]]},
+        format="json",
+    )
+    assert refused_student.status_code == 404
+
+    shown = teacher.patch(
+        f"/api/v1/communities/{community_id}/",
+        {"hidden": False},
+        format="json",
+    )
+    assert shown.status_code == 200
+    assert shown.json()["hidden"] is False
+    visible = teacher.get("/api/v1/communities/")
+    assert [item["id"] for item in visible.json()["results"]] == [community_id]
+    classroom = teacher.get("/api/v1/classroom/students/")
+    assert classroom.json()["results"][0]["id"] == student_body["id"]

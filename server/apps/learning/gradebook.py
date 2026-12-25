@@ -85,13 +85,9 @@ def _only_community(teacher, students: list, community: str) -> list:
     name = community.strip()
     if name == "":
         return students
-    if not Community.objects.filter(owner=teacher, name=name).exists():
+    if not Community.objects.filter(owner=teacher, name=name, hidden=False).exists():
         raise DomainError("No se encontró la comunidad.", code=NOT_FOUND, status_code=404)
-    allowed = {
-        user_id
-        for user_id, names in _communities_of(teacher).items()
-        if name in names
-    }
+    allowed = {user_id for user_id, names in _communities_of(teacher).items() if name in names}
     return [student for student in students if student.pk in allowed]
 
 

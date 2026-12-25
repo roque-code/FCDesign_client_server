@@ -134,9 +134,12 @@ def _community(user: User, value: object) -> Community:
     if not isinstance(value, str) or not value:
         raise DomainError("Elige un grupo.")
     try:
-        return Community.objects.get(pk=value, owner=user)
+        community = Community.objects.get(pk=value, owner=user)
     except (Community.DoesNotExist, ValidationError, ValueError) as exc:
         raise DomainError("Ese grupo no es tuyo.") from exc
+    if community.hidden:
+        raise DomainError("Ese grupo está oculto.")
+    return community
 
 
 def _subject(value: object) -> str:
@@ -174,6 +177,8 @@ def audience_users(exam: Exam) -> list[User]:
 
 
 def assigned(exam: Exam, user: User) -> bool:
+    if exam.community.hidden:
+        return False
     if exam.audience == Exam.ALL:
         return Membership.objects.filter(community=exam.community, user=user).exists()
     return ExamSeat.objects.filter(exam=exam, user=user).exists()
@@ -270,7 +275,7 @@ def list_exams(user: User, subject: object) -> list[dict[str, object]]:
     if subject not in (None, ""):
         chosen = _subject(subject)
         allowed = [chosen] if chosen in allowed else []
-    query = query.filter(subject__in=allowed)
+    query = query.filter(subject__in=allowed, community__hidden=False)
     return [summary(item) for item in query]
 
 
@@ -626,13 +631,16 @@ def _expire(attempt: ExamAttempt, now) -> ExamAttempt:
 
 def list_mine(user: User) -> list[dict[str, object]]:
     require_student(user)
-    communities = Membership.objects.filter(user=user).values_list("community_id", flat=True)
+    communities = Membership.objects.filter(user=user, community__hidden=False).values_list(
+        "community_id", flat=True
+    )
     seat_ids = ExamSeat.objects.filter(user=user).values_list("exam_id", flat=True)
     attempt_ids = ExamAttempt.objects.filter(student=user).values_list("exam_id", flat=True)
     from apps.billing.services import menu_subjects
 
     exams = (
         Exam.objects.filter(published=True, subject__in=menu_subjects(user, "exams"))
+        .filter(community__hidden=False)
         .filter(
             Q(audience=Exam.ALL, community_id__in=communities)
             | Q(pk__in=seat_ids)
@@ -690,7 +698,7 @@ def list_notices(user: User) -> dict[str, object]:
     results = []
     unread = 0
     for notice in notices:
-        if notice.exam.subject not in allowed:
+        if notice.exam.subject not in allowed or notice.exam.community.hidden:
             continue
         if notice.read_at is None:
             unread += 1

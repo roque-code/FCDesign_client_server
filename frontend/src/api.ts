@@ -265,6 +265,7 @@ export type CommunitySummary = {
   paste_enabled: boolean
   focus_watch: boolean
   focus_limit: number | null
+  hidden: boolean
 }
 
 export type Community = CommunitySummary & {
@@ -1139,7 +1140,10 @@ export const api = {
     current_password?: string
     password?: string
   }) => request<Account>("/api/v1/auth/me/", { method: "PATCH", body: JSON.stringify(body) }),
-  communities: () => request<{ results: CommunitySummary[] }>("/api/v1/communities/"),
+  communities: (includeHidden = false) =>
+    request<{ results: CommunitySummary[] }>(
+      includeHidden ? "/api/v1/communities/?include_hidden=1" : "/api/v1/communities/",
+    ),
   community: (id: string) => request<Community>(`/api/v1/communities/${id}/`),
   createCommunity: (name: string, subject = "fundamentos") =>
     request<Community>("/api/v1/communities/", { method: "POST", body: JSON.stringify({ name, subject }) }),
@@ -1187,6 +1191,11 @@ export const api = {
     request<Community>(`/api/v1/communities/${id}/`, {
       method: "PATCH",
       body: JSON.stringify(change),
+    }),
+  setCommunityHidden: (id: string, hidden: boolean) =>
+    request<Community>(`/api/v1/communities/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify({ hidden }),
     }),
   setMemberFocus: (communityId: string, userId: number, enabled: boolean) =>
     request<Community>(`/api/v1/communities/${communityId}/members/${userId}/`, {

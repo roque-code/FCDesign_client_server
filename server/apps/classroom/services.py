@@ -94,6 +94,7 @@ def community_summary(community: Community) -> dict[str, object]:
         "paste_enabled": community.paste_enabled,
         "focus_watch": community.focus_watch,
         "focus_limit": community.focus_limit,
+        "hidden": community.hidden,
     }
 
 
@@ -143,14 +144,17 @@ def community_detail(community: Community) -> dict[str, object]:
         "paste_enabled": community.paste_enabled,
         "focus_watch": community.focus_watch,
         "focus_limit": community.focus_limit,
+        "hidden": community.hidden,
         "students": students,
         "teachers": teachers,
     }
 
 
-def list_communities(user: User) -> list[dict[str, object]]:
+def list_communities(user: User, *, include_hidden: bool = False) -> list[dict[str, object]]:
     require_teacher(user)
     communities = user.communities.all().order_by("name")
+    if not include_hidden:
+        communities = communities.filter(hidden=False)
     return [community_summary(item) for item in communities]
 
 
@@ -226,6 +230,25 @@ def set_community_subject(
     return community
 
 
+def set_community_hidden(
+    user: User, community_id, value: object, ip_address: str | None
+) -> Community:
+    if not isinstance(value, bool):
+        raise DomainError("Indica si la comunidad queda oculta.")
+    community = get_community(user, community_id)
+    community.hidden = value
+    community.save(update_fields=["hidden", "updated_at"])
+    record(
+        "community.hidden",
+        actor=user,
+        object_type="community",
+        object_id=str(community.id),
+        metadata={"hidden": value},
+        ip_address=ip_address,
+    )
+    return community
+
+
 def delete_community(user: User, community_id, ip_address: str | None) -> None:
     community = get_community(user, community_id)
     community_id_text = str(community.id)
@@ -276,6 +299,8 @@ def join_community(user: User, data: dict, ip_address: str | None) -> dict[str, 
             code=NOT_FOUND,
             status_code=404,
         ) from exc
+    if community.hidden:
+        raise DomainError("Esa comunidad no está disponible.")
     if community.owner_id == user.pk:
         raise DomainError("Esta comunidad es tuya. Comparte el código con tus alumnos.")
     if Membership.objects.filter(community=community, user=user).exists():
@@ -636,6 +661,7 @@ def teacher_has_student(teacher: User, student_id: int) -> bool:
         return False
     return Membership.objects.filter(
         community__owner=teacher,
+        community__hidden=False,
         user_id=student_id,
         user__profile__role=Profile.STUDENT,
     ).exists()
@@ -646,6 +672,7 @@ def classroom_students(teacher: User) -> list[dict[str, object]]:
     memberships = (
         Membership.objects.filter(
             community__owner=teacher,
+            community__hidden=False,
             user__profile__role=Profile.STUDENT,
         )
         .select_related("user__profile", "community")

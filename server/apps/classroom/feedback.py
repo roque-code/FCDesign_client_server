@@ -343,7 +343,7 @@ def grades_csv(teacher: User, community: str, lang: str) -> tuple[str, str]:
     require_teacher(teacher)
     labels = _LABELS["en" if lang == "en" else "es"]
     chosen = community.strip()
-    if chosen and not Community.objects.filter(owner=teacher, name=chosen).exists():
+    if chosen and not Community.objects.filter(owner=teacher, name=chosen, hidden=False).exists():
         raise DomainError("No se encontró la comunidad.", code=NOT_FOUND, status_code=404)
     students = [
         row for row in classroom_students(teacher) if chosen == "" or chosen in row["communities"]

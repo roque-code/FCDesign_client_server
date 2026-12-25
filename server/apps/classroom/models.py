@@ -26,15 +26,17 @@ class Community(models.Model):
     # Vigilancia de foco en exámenes y retos. Sin límite no hay entrega automática.
     focus_watch = models.BooleanField(default=False)
     focus_limit = models.PositiveSmallIntegerField(null=True, blank=True)
+    hidden = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["owner", "subject", "name"], name="uniq_community_owner_subject_name"),
+            models.UniqueConstraint(
+                fields=["owner", "subject", "name"], name="uniq_community_owner_subject_name"
+            ),
             models.CheckConstraint(
-                condition=Q(focus_limit__isnull=True)
-                | Q(focus_limit__gte=1, focus_limit__lte=10),
+                condition=Q(focus_limit__isnull=True) | Q(focus_limit__gte=1, focus_limit__lte=10),
                 name="community_focus_limit",
             ),
             models.CheckConstraint(

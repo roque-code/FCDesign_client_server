@@ -171,15 +171,22 @@ def can_see_path(user, path: LearningPath) -> bool:
         return True
     return PathAssignment.objects.filter(
         path=path,
+        community__hidden=False,
         community__memberships__user=user,
     ).exists()
 
 
 def visible_paths(user, subject: str | None = None) -> list[LearningPath]:
-    communities = Membership.objects.filter(user=user).values("community_id")
+    communities = Membership.objects.filter(user=user, community__hidden=False).values(
+        "community_id"
+    )
     query = Q(owner__isnull=True, is_published=True) | Q(owner=user)
     query |= Q(is_published=True, assignments__student=user)
-    query |= Q(is_published=True, assignments__community_id__in=communities)
+    query |= Q(
+        is_published=True,
+        assignments__community_id__in=communities,
+        assignments__community__hidden=False,
+    )
     paths = LearningPath.objects.filter(query).exclude(is_bank=True)
     if subject is not None:
         paths = paths.filter(subject=clean_lab_subject(subject))

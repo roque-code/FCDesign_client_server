@@ -25,6 +25,7 @@ from apps.classroom.services import (
     remove_member,
     search_people,
     set_community_focus,
+    set_community_hidden,
     set_community_paste,
     set_community_subject,
     set_community_translation,
@@ -39,7 +40,10 @@ from config.errors import DomainError
 
 class CommunityListView(APIView):
     def get(self, request: Request) -> Response:
-        return Response({"results": list_communities(current_user(request))})
+        include_hidden = request.query_params.get("include_hidden") in {"1", "true"}
+        return Response(
+            {"results": list_communities(current_user(request), include_hidden=include_hidden)}
+        )
 
     def post(self, request: Request) -> Response:
         community = create_community(
@@ -52,7 +56,9 @@ class CommunityListView(APIView):
 
 class CommunityJoinView(APIView):
     def post(self, request: Request) -> Response:
-        joined = join_community(current_user(request), object_body(request.data), client_ip(request))
+        joined = join_community(
+            current_user(request), object_body(request.data), client_ip(request)
+        )
         return Response(joined, status=201)
 
 
@@ -81,6 +87,8 @@ class CommunityDetailView(APIView):
             community = set_community_focus(user, community_id, data, address)
         if "subject" in data:
             community = set_community_subject(user, community_id, data.get("subject"), address)
+        if "hidden" in data:
+            community = set_community_hidden(user, community_id, data.get("hidden"), address)
         if community is None:
             raise DomainError("Indica el acceso que quieres cambiar.")
         return Response(community_detail(community))
