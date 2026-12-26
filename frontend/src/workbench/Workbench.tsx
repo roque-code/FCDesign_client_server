@@ -397,20 +397,23 @@ export function Workbench({
   }, [reloadToken, reviewId, account.role, access.features.communities])
 
   useEffect(() => {
-    if (account.role !== "teacher" || access.features.communities !== true) return
-    let active = true
+    if (!active || account.role !== "teacher" || access.features.communities !== true) return
+    let alive = true
     void api
       .classroomStudents()
       .then((page) => {
-        if (active) setStudents(page.results)
+        if (!alive) return
+        setStudents(page.results)
+        const current = reviewIdRef.current
+        if (current !== null && !page.results.some((item) => item.id === current)) openReview(null)
       })
       .catch(() => {
-        if (active) setStudents([])
+        if (alive) setStudents([])
       })
     return () => {
-      active = false
+      alive = false
     }
-  }, [reloadToken, account.role, access.features.communities])
+  }, [active, reloadToken, account.role, access.features.communities])
 
   useEffect(() => {
     if (!projectId) return

@@ -565,12 +565,14 @@ export function UmlStudio({
   onOpenCommunities,
   onOpenLanguages,
   onOpenLab,
+  active = true,
 }: {
   account: Account
   onAccount: (account: Account) => void
   onOpenCommunities: () => void
   onOpenLanguages: () => void
   onOpenLab: () => void
+  active?: boolean
 }) {
   const locale = useLocale()
   const t = useT()
@@ -611,6 +613,8 @@ export function UmlStudio({
   const remoteRef = useRef(false)
   const access = accessOf(account)
   const reviewing = reviewId !== null
+  const reviewIdRef = useRef<number | null>(null)
+  reviewIdRef.current = reviewId
   const seeStudents = account.role === "teacher" && access.features.communities === true
   const nameRef = useRef<HTMLInputElement>(null)
   const gestureRef = useRef<Gesture | null>(null)
@@ -740,12 +744,23 @@ export function UmlStudio({
   }, [account.id, locale])
 
   useEffect(() => {
-    if (!seeStudents) return
+    if (!seeStudents || !active) return
+    let alive = true
     void api
       .classroomStudents()
-      .then((page) => setStudents(page.results))
-      .catch(() => setStudents([]))
-  }, [seeStudents])
+      .then((page) => {
+        if (!alive) return
+        setStudents(page.results)
+        const current = reviewIdRef.current
+        if (current !== null && !page.results.some((item) => item.id === current)) openReview(null)
+      })
+      .catch(() => {
+        if (alive) setStudents([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [seeStudents, active])
 
   useEffect(() => {
     if (reviewing || !remoteRef.current) return

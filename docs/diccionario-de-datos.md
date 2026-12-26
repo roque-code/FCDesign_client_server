@@ -399,7 +399,7 @@ No hay actividades ni entregas. Una comunidad solo agrupa cuentas que ya existen
 | `focus_watch` | `boolean` | NO | Si se vigilan las salidas en exámenes y retos. Nace en falso. `classroom.0007` |
 | `focus_limit` | `smallint` | SÍ | Salida en la que se entrega solo, de 1 a 10 (`community_focus_limit`). Nulo es Nunca |
 | `join_code` | `varchar(8)` | NO | Código único de 6 caracteres. `classroom.0004`. El alumno lo escribe en Unirme. Uno nuevo invalida el anterior |
-| `hidden` | `boolean` | NO | Si la comunidad está oculta. Nace en falso. `classroom.0009`. Oculta no aparece en las demás pantallas ni admite asignar retos |
+| `hidden` | `boolean` | NO | Si la comunidad está oculta. Nace en falso. `classroom.0009`. Oculta no aparece en las demás pantallas, ni en la selección de trabajos de los editores y de Lenguajes, ni admite asignar retos |
 | `created_at` | `timestamptz` | NO | Alta |
 | `updated_at` | `timestamptz` | NO | Último cambio |
 

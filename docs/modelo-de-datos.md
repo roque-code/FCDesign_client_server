@@ -239,7 +239,7 @@ Una comunidad pertenece a un docente. Solo él la crea, la lista y la borra. `Co
 
 `Community.focus_watch` nace en falso y `Community.focus_limit` en nulo; si tiene valor, va de 1 a 10 (`community_focus_limit`). `Membership.focus_watch` nace nulo y hereda el de la comunidad, con la misma regla que traducir y pegar.
 
-`Community.hidden` nace en falso. `classroom.0009` agrega esa columna. Una comunidad oculta no aparece en las listas de asignación, avance, exámenes, mensajes ni alumnos. El docente la sigue viendo en Comunidades para volver a mostrarla.
+`Community.hidden` nace en falso. `classroom.0009` agrega esa columna. Una comunidad oculta no aparece en las listas de asignación, avance, exámenes, mensajes, alumnos ni en la selección de trabajos de los editores y de Lenguajes. El docente la sigue viendo en Comunidades para volver a mostrarla.
 
 `ExerciseFeedback` es la calificación de un docente sobre un ejercicio de un alumno: apunta a un `Algorithm` o a un `LanguageProgram`, nunca a los dos (`feedback_one_exercise`). Guarda la nota, de 0 a 100 con dos decimales o nula, el comentario y las fechas. Hay una por docente y algoritmo, y una por docente y programa. `ExerciseFocus` guarda el registro de salidas de un alumno en un algoritmo o en un programa, uno por ejercicio, en un JSON. Borrar el alumno, el docente, el algoritmo o el programa borra esas filas.
 

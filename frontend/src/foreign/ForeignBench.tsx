@@ -177,7 +177,16 @@ export function ForeignBench({
     void api
       .classroomStudents()
       .then((payload) => {
-        if (!ignore) setStudents(payload.results)
+        if (ignore) return
+        setStudents(payload.results)
+        setStudentId((current) => {
+          if (current !== null && !payload.results.some((item) => item.id === current)) {
+            setStudentRows(null)
+            setViewing(null)
+            return null
+          }
+          return current
+        })
       })
       .catch(() => {
         if (!ignore) setStudents([])

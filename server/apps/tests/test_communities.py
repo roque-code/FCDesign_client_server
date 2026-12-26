@@ -518,6 +518,10 @@ def test_el_docente_oculta_una_comunidad_y_deja_de_verse_en_las_demas_pantallas(
     classroom = teacher.get("/api/v1/classroom/students/")
     assert classroom.status_code == 200
     assert classroom.json()["results"] == []
+    student_id = student_body["id"]
+    assert teacher.get(f"/api/v1/classroom/students/{student_id}/projects/").status_code == 404
+    assert teacher.get(f"/api/v1/classroom/students/{student_id}/programs/").status_code == 404
+    assert teacher.get(f"/api/v1/classroom/students/{student_id}/class-diagrams/").status_code == 404
 
     joined = student.post("/api/v1/communities/join/", {"code": code}, format="json")
     assert joined.status_code == 400
@@ -554,3 +558,6 @@ def test_el_docente_oculta_una_comunidad_y_deja_de_verse_en_las_demas_pantallas(
     assert [item["id"] for item in visible.json()["results"]] == [community_id]
     classroom = teacher.get("/api/v1/classroom/students/")
     assert classroom.json()["results"][0]["id"] == student_body["id"]
+    assert teacher.get(f"/api/v1/classroom/students/{student_id}/projects/").status_code == 200
+    assert teacher.get(f"/api/v1/classroom/students/{student_id}/programs/").status_code == 200
+    assert teacher.get(f"/api/v1/classroom/students/{student_id}/class-diagrams/").status_code == 200

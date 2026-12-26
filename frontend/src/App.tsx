@@ -259,6 +259,7 @@ function openNassi(payload: { name?: string; source?: string; semicolons: boolea
           onOpenCommunities={() => setScreen("communities")}
           onOpenLanguages={() => setScreen("languages")}
           onOpenLab={() => setScreen("lab")}
+          active={screen === "editor"}
         />
       </div>
       {screen === "lab" && (
